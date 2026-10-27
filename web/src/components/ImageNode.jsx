@@ -8,7 +8,7 @@ import { nodeImage } from '../api.js';
  * 文生图 = 根节点（虚线边），图片编辑 = 子节点。
  */
 function ImageNode({ data, selected }) {
-  const { node } = data;
+  const { node, projectId } = data;
   const isEdit = node.mode === 'edit';
 
   return (
@@ -22,7 +22,7 @@ function ImageNode({ data, selected }) {
       <Handle type="target" position={Position.Left} />
       <div className="h-[104px] bg-black">
         <img
-          src={nodeImage(node.id)}
+          src={nodeImage(projectId, node.id)}
           alt={`节点 ${node.id}`}
           loading="lazy"
           draggable={false}

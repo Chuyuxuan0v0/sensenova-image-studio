@@ -2,7 +2,7 @@ export const MODEL = 'sensenova-u1.5-lite';
 export const DEFAULT_BASE = 'http://localhost:9119/v1';
 
 /** 本地归档节点图片（永久有效，不随 CDN 链接过期） */
-export const nodeImage = (id) => `/api/image/${id}`;
+export const nodeImage = (projectId, id) => `/api/projects/${projectId}/image/${id}`;
 
 async function jsonOrThrow(res) {
   const text = await res.text();
@@ -18,24 +18,46 @@ async function jsonOrThrow(res) {
   return data;
 }
 
-export async function fetchTree() {
-  const data = await jsonOrThrow(await fetch('/api/tree'));
+const jsonBody = (body) => ({
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
+export async function fetchProjects() {
+  const data = await jsonOrThrow(await fetch('/api/projects'));
+  return data.projects || [];
+}
+
+export async function createProject(payload) {
+  const data = await jsonOrThrow(await fetch('/api/projects', jsonBody(payload)));
+  return data.project;
+}
+
+export async function updateProject(id, patch) {
+  const data = await jsonOrThrow(
+    await fetch(`/api/projects/${id}`, { ...jsonBody(patch), method: 'PATCH' })
+  );
+  return data.project;
+}
+
+export async function deleteProject(id) {
+  const data = await jsonOrThrow(await fetch(`/api/projects/${id}`, { method: 'DELETE' }));
+  return data;
+}
+
+export async function fetchTree(projectId) {
+  const data = await jsonOrThrow(await fetch(`/api/projects/${projectId}/tree`));
   return data.tree || [];
 }
 
-export async function saveNode(payload) {
-  const data = await jsonOrThrow(
-    await fetch('/api/save', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    })
-  );
+export async function saveNode(projectId, payload) {
+  const data = await jsonOrThrow(await fetch(`/api/projects/${projectId}/save`, jsonBody(payload)));
   return data.node;
 }
 
-export async function removeNode(id) {
-  await jsonOrThrow(await fetch(`/api/node/${id}`, { method: 'DELETE' }));
+export async function removeNode(projectId, id) {
+  await jsonOrThrow(await fetch(`/api/projects/${projectId}/node/${id}`, { method: 'DELETE' }));
 }
 
 /**

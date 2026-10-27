@@ -14,10 +14,16 @@ A three-pane layout that fills the viewport with no page scrollbar. The UI label
 
 | Pane | Contents |
 |------|----------|
-| Top bar | Brand, model id, archive service status, `output/` link |
+| Top bar | Brand, model id, **project switcher**, archive service status, `output/` link |
 | Left, Studio | API key, base URL, mode switch, reference images, prompt, parameters, generate button |
 | Center, History time tree | React Flow canvas: draggable, zoomable, pannable nodes with thumbnails and a minimap |
 | Right, Node inspector | Large preview of the selected node, full parameters, actions (branch from this / reuse params / download / remove) |
+
+### Projects: independent history trees
+
+The top-bar switcher selects the project you are working in. Each project owns its own time tree and archive directory (`output/projects/<id>/`), so unrelated work never mixes. Create a project with a name and an optional note; rename or delete it from the same menu. Deleting moves the whole directory to `output/.trash/` so it can be restored by hand.
+
+Existing archives from earlier versions are migrated into a `默认项目` (default project) on first start.
 
 ### Time tree: a draggable generation history
 
@@ -46,7 +52,8 @@ Click a node on the tree, then hit "基于此编辑" (branch from this) in the i
 - **Text-to-image**: `POST /v1/images/generations`
 - **Image editing**: `POST /v1/images/edits` (a separate endpoint that requires a reference image)
 - Parameters: `size` (auto plus six 2K/4K presets), `output_format`, `response_format`, `watermark`, `prompt_extend`, `n=1`
-- **Local archiving**: every result lands in `output/`, indexed by `output/tree.json`. The server downloads the image itself, which sidesteps both the 24-hour CDN link expiry and browser CORS
+- **Projects**: each project has its own history tree and archive directory; switch projects from the top bar, rename/delete from the same menu. Deleting moves the project to `output/.trash/`
+- **Local archiving**: every result lands in `output/projects/<projectId>/`, indexed by that project's `tree.json`. The server downloads the image itself, which sidesteps both the 24-hour CDN link expiry and browser CORS
 - **Time tree (git-like)**: text-to-image creates root nodes; edits attach under the node their reference came from. Branch from any historical node to evolve non-linearly
 - API key and parameters are stored in localStorage
 
@@ -54,7 +61,8 @@ Click a node on the tree, then hit "基于此编辑" (branch from this) in the i
 
 ```bash
 npm install
-npm start          # build output + archive API + same-origin proxy, opens the browser
+npm run build      # build the frontend into dist/
+npm start          # archive API + same-origin proxy, opens the browser
 ```
 
 Then paste an `sk-` key from the [console](https://platform.sensenova.cn/console/keys) into the page.
@@ -84,22 +92,32 @@ web/
       TreeGraph.jsx       center: React Flow time tree (dagre layout)
       ImageNode.jsx       tree node card
       Inspector.jsx       right: node inspector
+      ProjectSwitcher.jsx top bar: project switch / create / rename / delete
 serve.js                  local server: dist/ + /api archive + /v1 proxy
 proxy.js                  standalone CORS proxy (for opening static files directly)
 vite.config.mjs           Vite config (root=web, outDir=../dist, dev proxy)
 docs/                     README screenshots
-output/                   archived images (includes tree.json, gitignored)
+output/                   archived images (gitignored)
+  projects.json           project index
+  projects/<pid>/         per-project tree.json and images
+  .trash/                 deleted projects (restore by hand)
 ```
 
 ## Archive API (served by serve.js)
 
 | Endpoint | Description |
 |----------|-------------|
-| `POST /api/save` | Archive a result. Body: `{mode, prompt, params, parentId, imageBase64 \| imageUrl}` |
-| `GET /api/tree` | Return all nodes (the time tree index) |
-| `GET /api/image/<id>` | Return a node's image (served locally, so it never expires with the CDN) |
-| `DELETE /api/node/<id>` | Remove a node from the tree (index only; the file stays on disk so other branches keep working) |
-| `GET /output/` | Browse the archive directory |
+| `GET /api/projects` | List projects with node counts and cover images |
+| `POST /api/projects` | Create a project. Body: `{name, note}` |
+| `PATCH /api/projects/<pid>` | Rename / update a project. Body: `{name?, note?}` |
+| `DELETE /api/projects/<pid>` | Move a project directory to `output/.trash/` (the last project cannot be deleted) |
+| `POST /api/projects/<pid>/save` | Archive a result in a project. Body: `{mode, prompt, params, parentId, imageBase64 \| imageUrl}` |
+| `GET /api/projects/<pid>/tree` | Return that project's nodes (its time tree index) |
+| `GET /api/projects/<pid>/image/<id>` | Return a node's image (served locally, so it never expires with the CDN) |
+| `DELETE /api/projects/<pid>/node/<id>` | Remove a node from the tree (index only; the file stays on disk so other branches keep working) |
+| `GET /output/` | Browse all projects' archives |
+
+Legacy endpoints (`/api/tree`, `/api/save`, `/api/image/<id>`, `/api/node/<id>`) still work and map to the first project.
 
 ## Ports
 

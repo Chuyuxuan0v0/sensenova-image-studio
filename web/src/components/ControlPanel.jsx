@@ -9,6 +9,7 @@ import {
   WarningCircle,
   Eye,
   EyeSlash,
+  FolderSimple,
 } from '@phosphor-icons/react';
 import { useStore } from '../store.js';
 
@@ -64,6 +65,7 @@ function Toggle({ label, desc, checked, onChange }) {
 
 export default function ControlPanel() {
   const st = useStore();
+  const projectName = useStore((s) => s.projects.find((p) => p.id === s.projectId)?.name);
   const [showKey, setShowKey] = useState(false);
   const [urlDraft, setUrlDraft] = useState('');
   const [dragging, setDragging] = useState(false);
@@ -247,6 +249,7 @@ export default function ControlPanel() {
         <div>
           <Label hint="Ctrl+Enter 提交">{st.mode === 'edit' ? '编辑指令' : 'Prompt'}</Label>
           <textarea
+            id="prompt-input"
             value={st.prompt}
             onChange={(e) => st.setPrompt(e.target.value)}
             onKeyDown={(e) => {
@@ -338,6 +341,12 @@ export default function ControlPanel() {
       </div>
 
       <div className="shrink-0 border-t border-line p-3">
+        <div className="mb-2 flex items-center gap-1.5 px-0.5 text-[10.5px] text-ink-3">
+          <FolderSimple size={12} weight="bold" className="shrink-0" />
+          <span className="truncate">
+            输出到 <span className="font-medium text-ink-2">{projectName || '未选择项目'}</span>
+          </span>
+        </div>
         <button
           type="button"
           disabled={st.running}

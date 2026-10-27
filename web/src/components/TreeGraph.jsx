@@ -11,7 +11,7 @@ import {
   useEdgesState,
 } from '@xyflow/react';
 import dagre from '@dagrejs/dagre';
-import { TreeStructure, ArrowsClockwise, WarningCircle } from '@phosphor-icons/react';
+import { TreeStructure, ArrowsClockwise, WarningCircle, Sparkle } from '@phosphor-icons/react';
 import ImageNode from './ImageNode.jsx';
 import { useStore } from '../store.js';
 
@@ -53,6 +53,9 @@ export default function TreeGraph() {
   const treeError = useStore((s) => s.treeError);
   const selectedId = useStore((s) => s.selectedId);
   const select = useStore((s) => s.select);
+  const projectId = useStore((s) => s.projectId);
+  const projects = useStore((s) => s.projects);
+  const project = projects.find((p) => p.id === projectId);
 
   const [nodes, setNodes, onNodesChange] = useNodesState([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState([]);
@@ -69,7 +72,7 @@ export default function TreeGraph() {
           id: n.id,
           type: 'image',
           position: existing ? existing.position : layout[n.id] || { x: 0, y: 0 },
-          data: { node: n },
+          data: { node: n, projectId },
           selected: n.id === selectedId,
         };
       });
@@ -94,7 +97,7 @@ export default function TreeGraph() {
           };
         })
     );
-  }, [tree, selectedId, setNodes, setEdges]);
+  }, [tree, selectedId, projectId, setNodes, setEdges]);
 
   const relayout = useCallback(() => {
     const layout = computeLayout(useStore.getState().tree);
@@ -117,6 +120,11 @@ export default function TreeGraph() {
         <span className="rounded-full border border-line-2 px-2 py-px font-mono text-[10.5px] text-ink-2 tnum">
           {tree.length}
         </span>
+        {project && (
+          <span className="ml-0.5 hidden max-w-[160px] truncate rounded-chip bg-surface-2 px-1.5 py-px text-[10.5px] text-ink-3 sm:inline">
+            {project.name}
+          </span>
+        )}
         <span className="flex-1" />
         <button
           type="button"
@@ -140,10 +148,18 @@ export default function TreeGraph() {
         {isEmpty ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 px-8 text-center">
             <TreeStructure size={30} weight="light" className="text-ink-3" />
-            <p className="text-[13px] font-medium text-ink-2">时间树还是空的</p>
-            <p className="max-w-[34ch] text-[11.5px] leading-relaxed text-ink-3">
-              生成或编辑一张图后，这里会长出第一个节点。每个节点都能拖动摆放，也能「基于此编辑」开出新分支。
+            <p className="text-balance text-[13px] font-medium text-ink-2">这个项目还没有节点</p>
+            <p className="max-w-[34ch] text-pretty text-[11.5px] leading-relaxed text-ink-3">
+              {project ? `在「${project.name}」里` : ''}生成或编辑一张图后，这里会长出第一个节点。每个节点都能拖动摆放，也能「基于此编辑」开出新分支。
             </p>
+            <button
+              type="button"
+              onClick={() => document.getElementById('prompt-input')?.focus()}
+              className="mt-1 inline-flex items-center gap-1.5 rounded-ctl border border-line-2 px-2.5 py-1.5 text-[11px] font-medium text-ink-2 transition-colors hover:border-accent hover:text-accent-ink"
+            >
+              <Sparkle size={12} weight="bold" />
+              去写第一条 Prompt
+            </button>
           </div>
         ) : (
           <ReactFlow
@@ -160,7 +176,7 @@ export default function TreeGraph() {
             maxZoom={2}
             nodesDraggable
             proOptions={{ hideAttribution: false }}
-            key={`fit-${fitNonce}`}
+            key={`${projectId}-fit-${fitNonce}`}
           >
             <Background variant={BackgroundVariant.Dots} gap={22} size={1} color="#22222b" />
             <Controls showInteractive={false} position="bottom-left" />

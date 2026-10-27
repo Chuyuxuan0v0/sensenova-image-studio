@@ -14,7 +14,10 @@ const ROOT = __dirname;
 const DIST_DIR = path.join(ROOT, 'dist');
 const INDEX = path.join(DIST_DIR, 'index.html');
 const OUT_DIR = path.join(ROOT, 'output');
-const TREE_FILE = path.join(OUT_DIR, 'tree.json');
+const PROJECTS_DIR = path.join(OUT_DIR, 'projects');
+const PROJECTS_FILE = path.join(OUT_DIR, 'projects.json');
+const TRASH_DIR = path.join(OUT_DIR, '.trash');
+const LEGACY_TREE = path.join(OUT_DIR, 'tree.json');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -29,18 +32,106 @@ const MIME = {
   '.svg': 'image/svg+xml',
 };
 
-// ---- 归档目录与 manifest 初始化 ----
-function ensureOutputDir() {
-  if (!fs.existsSync(OUT_DIR)) fs.mkdirSync(OUT_DIR, { recursive: true });
-  if (!fs.existsSync(TREE_FILE)) fs.writeFileSync(TREE_FILE, '[]', 'utf8');
+// ---- 项目归档目录 ----
+// output/projects.json            项目清单
+// output/projects/<pid>/tree.json 每个项目独立的时间树
+// output/projects/<pid>/nX.png    该项目的归档图片
+function ensureDir(dir) {
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 }
-ensureOutputDir();
 
-function readTree() {
-  try { return JSON.parse(fs.readFileSync(TREE_FILE, 'utf8')) || []; }
+function readProjects() {
+  try {
+    const list = JSON.parse(fs.readFileSync(PROJECTS_FILE, 'utf8'));
+    return Array.isArray(list) ? list : [];
+  } catch (e) {
+    return [];
+  }
+}
+function writeProjects(list) {
+  fs.writeFileSync(PROJECTS_FILE, JSON.stringify(list, null, 2), 'utf8');
+}
+function nextProjectId(projects) {
+  let max = 0;
+  for (const p of projects) {
+    const m = /^p(\d+)$/.exec(p.id || '');
+    if (m) max = Math.max(max, parseInt(m[1], 10));
+  }
+  return 'p' + (max + 1);
+}
+
+const projectDir = (pid) => path.join(PROJECTS_DIR, pid);
+const projectTreeFile = (pid) => path.join(projectDir(pid), 'tree.json');
+
+function readTreeOf(pid) {
+  try { return JSON.parse(fs.readFileSync(projectTreeFile(pid), 'utf8')) || []; }
   catch (e) { return []; }
 }
-function writeTree(t) { fs.writeFileSync(TREE_FILE, JSON.stringify(t, null, 2), 'utf8'); }
+function writeTreeOf(pid, tree) {
+  ensureDir(projectDir(pid));
+  fs.writeFileSync(projectTreeFile(pid), JSON.stringify(tree, null, 2), 'utf8');
+}
+
+function touchProject(pid) {
+  const list = readProjects();
+  const p = list.find((x) => x.id === pid);
+  if (!p) return;
+  p.updatedAt = new Date().toISOString();
+  writeProjects(list);
+}
+
+function projectSummary(p) {
+  const tree = readTreeOf(p.id);
+  const last = tree[tree.length - 1];
+  return {
+    ...p,
+    nodeCount: tree.length,
+    cover: last ? `/api/projects/${p.id}/image/${last.id}` : null,
+  };
+}
+
+// 初始化：首次启动把旧版 output/tree.json 与图片迁移进 projects/p1（默认项目）
+function bootstrapArchive() {
+  ensureDir(OUT_DIR);
+  ensureDir(PROJECTS_DIR);
+
+  if (fs.existsSync(PROJECTS_FILE)) {
+    for (const p of readProjects()) {
+      ensureDir(projectDir(p.id));
+      if (!fs.existsSync(projectTreeFile(p.id))) fs.writeFileSync(projectTreeFile(p.id), '[]', 'utf8');
+    }
+    return;
+  }
+
+  const pid = 'p1';
+  const now = new Date().toISOString();
+  ensureDir(projectDir(pid));
+
+  // 旧版图片按扩展名搬到项目目录，避免文件名与新节点冲突
+  const images = fs.readdirSync(OUT_DIR).filter((f) => /\.(png|jpe?g|webp)$/i.test(f));
+  for (const f of images) {
+    try { fs.renameSync(path.join(OUT_DIR, f), path.join(projectDir(pid), f)); } catch (e) { /* keep going */ }
+  }
+
+  let tree = [];
+  if (fs.existsSync(LEGACY_TREE)) {
+    try { tree = JSON.parse(fs.readFileSync(LEGACY_TREE, 'utf8')) || []; } catch (e) { tree = []; }
+    fs.writeFileSync(projectTreeFile(pid), JSON.stringify(tree, null, 2), 'utf8');
+    try { fs.renameSync(LEGACY_TREE, path.join(projectDir(pid), 'tree.legacy.json')); } catch (e) { /* keep going */ }
+  } else {
+    fs.writeFileSync(projectTreeFile(pid), '[]', 'utf8');
+  }
+
+  writeProjects([{
+    id: pid,
+    name: '默认项目',
+    note: tree.length ? '旧版归档迁移而来' : '',
+    createdAt: now,
+    updatedAt: now,
+  }]);
+  if (tree.length) console.log(`  已迁移 ${tree.length} 个历史节点到 projects/${pid}/`);
+}
+bootstrapArchive();
 
 function nextId(tree) {
   let max = 0;
@@ -98,73 +189,150 @@ function json(res, code, obj) {
 }
 
 // ---- 归档 API ----
+// 新版按项目隔离：/api/projects/<pid>/{tree,save,image/<nid>,node/<nid>}
+// 旧版路径（/api/tree、/api/save、/api/image/<nid>、/api/node/<nid>）映射到第一个项目。
 async function handleApi(req, res, rawPath) {
-  // POST /api/save
-  if (rawPath === '/api/save' && req.method === 'POST') {
-    let body;
-    try { body = await readJsonBody(req); }
-    catch (e) { return json(res, 400, { error: 'invalid json body' }); }
+  const legacy = /^\/api\/(tree|save|image\/[\w-]+(?:\.\w+)?|node\/[\w-]+)$/.exec(rawPath);
+  if (legacy) {
+    const first = readProjects()[0];
+    if (!first) return json(res, 404, { error: 'no project available' });
+    rawPath = '/api/projects/' + first.id + '/' + legacy[1];
+  }
 
-    const tree = readTree();
-    const id = nextId(tree);
-    const ext = extFromFormat((body.params && body.params.output_format) || 'png');
-    const file = path.join(OUT_DIR, id + ext);
+  // ---- 项目集合 ----
+  if (rawPath === '/api/projects') {
+    if (req.method === 'GET') {
+      return json(res, 200, { projects: readProjects().map(projectSummary) });
+    }
+    if (req.method === 'POST') {
+      let body;
+      try { body = await readJsonBody(req); }
+      catch (e) { return json(res, 400, { error: 'invalid json body' }); }
+      const name = String(body.name || '').trim();
+      if (!name) return json(res, 400, { error: '项目名称不能为空' });
+      if (name.length > 80) return json(res, 400, { error: '项目名称不能超过 80 个字符' });
+      const note = String(body.note || '').trim().slice(0, 500);
+      const list = readProjects();
+      const now = new Date().toISOString();
+      const project = { id: nextProjectId(list), name, note, createdAt: now, updatedAt: now };
+      ensureDir(projectDir(project.id));
+      fs.writeFileSync(projectTreeFile(project.id), '[]', 'utf8');
+      list.push(project);
+      writeProjects(list);
+      return json(res, 200, { project: projectSummary(project) });
+    }
+  }
 
-    try {
-      if (body.imageBase64) {
-        saveBase64(body.imageBase64, file);
-      } else if (body.imageUrl) {
-        await downloadToFile(body.imageUrl, file);
-      } else {
-        return json(res, 400, { error: 'need imageBase64 or imageUrl' });
+  // ---- 单个项目：改名 / 删除（删除是移到 output/.trash）----
+  const one = /^\/api\/projects\/(p\d+)$/.exec(rawPath);
+  if (one) {
+    const pid = one[1];
+    const list = readProjects();
+    const idx = list.findIndex((p) => p.id === pid);
+    if (idx < 0) return json(res, 404, { error: 'project not found' });
+
+    if (req.method === 'PATCH') {
+      let body;
+      try { body = await readJsonBody(req); }
+      catch (e) { return json(res, 400, { error: 'invalid json body' }); }
+      if (body.name != null) {
+        const name = String(body.name).trim();
+        if (!name) return json(res, 400, { error: '项目名称不能为空' });
+        if (name.length > 80) return json(res, 400, { error: '项目名称不能超过 80 个字符' });
+        list[idx].name = name;
       }
-    } catch (e) {
-      return json(res, 502, { error: 'save image failed: ' + e.message });
+      if (body.note != null) list[idx].note = String(body.note).trim().slice(0, 500);
+      list[idx].updatedAt = new Date().toISOString();
+      writeProjects(list);
+      return json(res, 200, { project: projectSummary(list[idx]) });
     }
 
-    const node = {
-      id,
-      parentId: body.parentId || null,
-      mode: body.mode || 'generate',
-      prompt: body.prompt || '',
-      params: body.params || {},
-      file: id + ext,
-      created: new Date().toISOString(),
-      elapsedMs: body.elapsedMs || null,
-      title: body.title || (body.prompt ? body.prompt.slice(0, 24) : id),
-    };
-    tree.push(node);
-    writeTree(tree);
-    return json(res, 200, { node });
+    if (req.method === 'DELETE') {
+      if (list.length <= 1) return json(res, 400, { error: '至少保留一个项目' });
+      ensureDir(TRASH_DIR);
+      const dest = path.join(TRASH_DIR, `${pid}-${Date.now()}`);
+      try { fs.renameSync(projectDir(pid), dest); }
+      catch (e) { return json(res, 500, { error: '移入回收站失败: ' + e.message }); }
+      list.splice(idx, 1);
+      writeProjects(list);
+      return json(res, 200, { ok: true, trashed: path.relative(OUT_DIR, dest) });
+    }
   }
 
-  // GET /api/tree
-  if (rawPath === '/api/tree' && req.method === 'GET') {
-    return json(res, 200, { tree: readTree() });
-  }
+  // ---- 项目内的时间树与节点 ----
+  const pm = /^\/api\/projects\/(p\d+)(\/.*)$/.exec(rawPath);
+  if (pm) {
+    const pid = pm[1];
+    const rest = pm[2];
+    if (!readProjects().some((p) => p.id === pid)) return json(res, 404, { error: 'project not found' });
 
-  // GET /api/image/:id  —— 返回节点对应的图片文件
-  const m = /^\/api\/image\/([\w-]+)(\.\w+)?$/.exec(rawPath);
-  if (m && req.method === 'GET') {
-    const id = m[1];
-    const tree = readTree();
-    const node = tree.find((n) => n.id === id);
-    if (!node) return json(res, 404, { error: 'node not found' });
-    const f = path.join(OUT_DIR, node.file);
-    if (!fs.existsSync(f)) return json(res, 404, { error: 'file missing' });
-    return serveFile(f, res);
-  }
+    // GET /api/projects/:pid/tree
+    if (rest === '/tree' && req.method === 'GET') {
+      return json(res, 200, { tree: readTreeOf(pid) });
+    }
 
-  // DELETE /api/node/:id  —— 删除节点（仅从 manifest 移除，保留磁盘文件以免破坏其它分支）
-  const dm = /^\/api\/node\/([\w-]+)$/.exec(rawPath);
-  if (dm && req.method === 'DELETE') {
-    const id = dm[1];
-    const tree = readTree();
-    const idx = tree.findIndex((n) => n.id === id);
-    if (idx < 0) return json(res, 404, { error: 'node not found' });
-    tree.splice(idx, 1);
-    writeTree(tree);
-    return json(res, 200, { ok: true });
+    // POST /api/projects/:pid/save
+    if (rest === '/save' && req.method === 'POST') {
+      let body;
+      try { body = await readJsonBody(req); }
+      catch (e) { return json(res, 400, { error: 'invalid json body' }); }
+
+      const tree = readTreeOf(pid);
+      const id = nextId(tree);
+      const ext = extFromFormat((body.params && body.params.output_format) || 'png');
+      ensureDir(projectDir(pid));
+      const file = path.join(projectDir(pid), id + ext);
+
+      try {
+        if (body.imageBase64) {
+          saveBase64(body.imageBase64, file);
+        } else if (body.imageUrl) {
+          await downloadToFile(body.imageUrl, file);
+        } else {
+          return json(res, 400, { error: 'need imageBase64 or imageUrl' });
+        }
+      } catch (e) {
+        return json(res, 502, { error: 'save image failed: ' + e.message });
+      }
+
+      const node = {
+        id,
+        parentId: body.parentId || null,
+        mode: body.mode || 'generate',
+        prompt: body.prompt || '',
+        params: body.params || {},
+        file: id + ext,
+        created: new Date().toISOString(),
+        elapsedMs: body.elapsedMs || null,
+        title: body.title || (body.prompt ? body.prompt.slice(0, 24) : id),
+      };
+      tree.push(node);
+      writeTreeOf(pid, tree);
+      touchProject(pid);
+      return json(res, 200, { node });
+    }
+
+    // GET /api/projects/:pid/image/:nid
+    const im = /^\/image\/([\w-]+)(\.\w+)?$/.exec(rest);
+    if (im && req.method === 'GET') {
+      const node = readTreeOf(pid).find((n) => n.id === im[1]);
+      if (!node) return json(res, 404, { error: 'node not found' });
+      const f = path.join(projectDir(pid), path.basename(node.file || ''));
+      if (!fs.existsSync(f)) return json(res, 404, { error: 'file missing' });
+      return serveFile(f, res);
+    }
+
+    // DELETE /api/projects/:pid/node/:nid —— 仅移出时间树，磁盘文件保留以免破坏其它分支
+    const dm = /^\/node\/([\w-]+)$/.exec(rest);
+    if (dm && req.method === 'DELETE') {
+      const tree = readTreeOf(pid);
+      const idx = tree.findIndex((n) => n.id === dm[1]);
+      if (idx < 0) return json(res, 404, { error: 'node not found' });
+      tree.splice(idx, 1);
+      writeTreeOf(pid, tree);
+      touchProject(pid);
+      return json(res, 200, { ok: true });
+    }
   }
 
   return json(res, 404, { error: 'unknown api path: ' + rawPath });
@@ -186,37 +354,68 @@ function serveApp(res) {
 }
 
 // ---- output/ 目录浏览 ----
+const escHtml = (s) => String(s).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+
 function serveOutput(res, rawPath) {
   const rel = rawPath.replace(/^\/output\/?/, '');
   if (rel) {
     const f = path.normalize(path.join(OUT_DIR, rel));
-    if (f.startsWith(OUT_DIR) && fs.existsSync(f) && fs.statSync(f).isFile()) return serveFile(f, res);
-    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-    return res.end('404 Not Found: ' + rawPath);
+    if (!f.startsWith(OUT_DIR) || !fs.existsSync(f)) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      return res.end('404 Not Found: ' + rawPath);
+    }
+    if (fs.statSync(f).isFile()) return serveFile(f, res);
+    // 目录列表（projects/<pid>/）
+    const entries = fs.readdirSync(f).sort();
+    const links = entries
+      .map((name) => `<li><a href="/output/${escHtml(rel.replace(/\/$/, ''))}/${encodeURIComponent(name)}" style="color:#cfe0ff">${escHtml(name)}</a></li>`)
+      .join('');
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    return res.end(
+      '<!doctype html><meta charset="utf-8"><title>output/ · 本地归档</title>' +
+        '<body style="background:#0b0b0e;color:#edeef2;font:13px/1.7 ui-monospace,monospace;padding:32px;margin:0">' +
+        `<p><a href="/output/" style="color:#a2a3b0">← 所有项目</a></p>` +
+        `<h1 style="font-size:15px;font-weight:600">output/${escHtml(rel)}</h1>` +
+        `<ul style="padding-left:18px">${links || '<li style="color:#6d6e7e">空目录</li>'}</ul></body>`
+    );
   }
-  const tree = readTree();
-  const files = fs.existsSync(OUT_DIR) ? fs.readdirSync(OUT_DIR).filter((f) => f !== 'tree.json') : [];
-  const esc = (s) => String(s).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
-  const cards = tree
-    .slice()
-    .reverse()
-    .map(
-      (n) =>
-        `<figure style="margin:0"><a href="/output/${esc(n.file)}" target="_blank">` +
-        `<img src="/api/image/${esc(n.id)}" alt="${esc(n.id)}" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;border:1px solid #26262f;display:block"></a>` +
-        `<figcaption style="font:11px/1.5 ui-monospace,monospace;color:#a2a3b0;margin-top:6px">` +
-        `<b style="color:#cfe0ff">${esc(n.id)}</b> · ${n.mode === 'edit' ? '编辑' : '生成'} · ${esc(n.params && n.params.size)}<br>` +
-        `<span style="color:#6d6e7e">${esc((n.prompt || '').slice(0, 40))}</span></figcaption></figure>`
-    )
+
+  const projects = readProjects();
+  let totalNodes = 0;
+  const sections = projects
+    .map((p) => {
+      const tree = readTreeOf(p.id).slice().reverse();
+      totalNodes += tree.length;
+      const cards = tree
+        .map(
+          (n) =>
+            `<figure style="margin:0"><a href="/output/projects/${escHtml(p.id)}/${encodeURIComponent(n.file)}" target="_blank">` +
+            `<img src="/api/projects/${escHtml(p.id)}/image/${escHtml(n.id)}" alt="${escHtml(n.id)}" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;border:1px solid #26262f;display:block"></a>` +
+            `<figcaption style="font:11px/1.5 ui-monospace,monospace;color:#a2a3b0;margin-top:6px">` +
+            `<b style="color:#cfe0ff">${escHtml(n.id)}</b> · ${n.mode === 'edit' ? '编辑' : '生成'} · ${escHtml((n.params && n.params.size) || 'auto')}<br>` +
+            `<span style="color:#6d6e7e">${escHtml((n.prompt || '').slice(0, 40))}</span></figcaption></figure>`
+        )
+        .join('');
+      return (
+        `<section style="margin:0 0 28px">` +
+        `<div style="display:flex;align-items:baseline;gap:8px;margin:0 0 10px">` +
+        `<h2 style="font:600 13.5px/1.4 system-ui;margin:0">${escHtml(p.name)}</h2>` +
+        `<a href="/output/projects/${escHtml(p.id)}/" style="font:10.5px ui-monospace,monospace;color:#6d6e7e;text-decoration:none">${escHtml(p.id)} · ${tree.length} 节点 · 目录 →</a></div>` +
+        (tree.length
+          ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:16px;max-width:1200px">${cards}</div>`
+          : '<p style="color:#6d6e7e;font-size:12px;margin:0">这个项目还没有节点。</p>') +
+        '</section>'
+      );
+    })
     .join('');
+
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
   res.end(
     '<!doctype html><meta charset="utf-8"><title>output/ · 本地归档</title>' +
       '<body style="background:#0b0b0e;color:#edeef2;font:14px/1.6 system-ui;padding:32px;margin:0">' +
       `<h1 style="font-size:16px;font-weight:600;margin:0 0 4px">本地归档 output/</h1>` +
-      `<p style="color:#6d6e7e;font-size:12px;margin:0 0 20px">${tree.length} 个节点 · ${files.length} 个文件</p>` +
-      `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:16px;max-width:1200px">${cards}</div>` +
-      (tree.length ? '' : '<p style="color:#6d6e7e">还没有归档图片。</p>') +
+      `<p style="color:#6d6e7e;font-size:12px;margin:0 0 24px">${projects.length} 个项目 · ${totalNodes} 个节点</p>` +
+      (sections || '<p style="color:#6d6e7e">还没有项目。</p>') +
       '</body>'
   );
 }
@@ -298,7 +497,7 @@ server.listen(PORT, () => {
   console.log('  ----------------------------------------------');
   console.log('  页面:     ' + addr);
   console.log('  代理上游: https://' + UPSTREAM_HOST + '/v1');
-  console.log('  归档目录: ' + OUT_DIR);
+  console.log('  归档目录: ' + path.join(OUT_DIR, 'projects') + '  (' + readProjects().length + ' 个项目)');
   console.log('  按 Ctrl+C 停止\n');
   const cmd =
     process.platform === 'win32' ? `start "" "${addr}"` :

@@ -14,10 +14,16 @@
 
 | 区域 | 内容 |
 |------|------|
-| 顶栏 | 品牌、模型标识、归档服务连接状态、`output/` 入口 |
+| 顶栏 | 品牌、模型标识、**项目切换器**、归档服务连接状态、`output/` 入口 |
 | 左 · 创作台 | API Key、Base URL、模式切换、参考图、Prompt、参数、生成按钮 |
 | 中 · 历史时间树 | React Flow 画布，节点可拖动、缩放、平移，带缩略图与小地图 |
 | 右 · 节点检查器 | 选中节点的大图、完整参数、操作（基于此编辑 / 复用参数 / 下载 / 移除） |
+
+### 项目：彼此独立的时间树
+
+顶栏的项目切换器决定当前在哪个项目里创作。每个项目拥有独立的时间树与归档目录（`output/projects/<id>/`），不同项目的生成记录不会混在一起。可以在同一菜单里新建（可填说明）、改名、删除；删除会把整个目录移到 `output/.trash/`，需要时可以手动恢复。
+
+旧版本的归档会在首次启动时自动迁移到「默认项目」。
 
 ### 时间树：可拖拽的生成历史
 
@@ -46,7 +52,8 @@
 - **文生图** — `POST /v1/images/generations`
 - **图片编辑** — `POST /v1/images/edits`（独立接口，必须带参考图）
 - 参数：`size`（auto + 6 档 2K/4K 常量）、`output_format`、`response_format`、`watermark`、`prompt_extend`、`n=1`
-- **本地归档** — 每张结果落入 `output/`，索引在 `output/tree.json`；服务端下载图片，规避 CDN 链接 24h 失效与浏览器 CORS
+- **项目** — 每个项目独立时间树与归档目录；顶栏切换，同一菜单里新建 / 改名 / 删除。删除进 `output/.trash/`
+- **本地归档** — 每张结果落入 `output/projects/<项目 id>/`，索引在该项目的 `tree.json`；服务端下载图片，规避 CDN 链接 24h 失效与浏览器 CORS
 - **时间树（类 git）** — 文生图是根节点，图片编辑挂在参考图所属节点之下。可在任意历史节点「基于此编辑」开出新分支，非线性演进
 - API Key 与参数存 localStorage
 
@@ -54,7 +61,8 @@
 
 ```bash
 npm install
-npm start          # 构建产物 + 归档 API + 同源代理，自动开浏览器
+npm run build      # 构建前端到 dist/
+npm start          # 归档 API + 同源代理，自动开浏览器
 ```
 
 打开后在页面填入 [控制台](https://platform.sensenova.cn/console/keys) 的 `sk-` 密钥即可。
@@ -84,22 +92,32 @@ web/
       TreeGraph.jsx       中：React Flow 时间树（dagre 布局）
       ImageNode.jsx       树节点卡片
       Inspector.jsx       右：节点检查器
+      ProjectSwitcher.jsx 顶栏：项目切换 / 新建 / 改名 / 删除
 serve.js                  本地服务：dist/ + /api 归档 + /v1 代理
 proxy.js                  纯 CORS 代理（供双击静态文件场景）
 vite.config.mjs           Vite 配置（root=web，outDir=../dist，dev 代理）
 docs/                     README 截图
-output/                   生成图片归档（含 tree.json，已 gitignore）
+output/                   生成图片归档（已 gitignore）
+  projects.json           项目清单
+  projects/<pid>/         每个项目的 tree.json 与图片
+  .trash/                 已删除的项目（可手动恢复）
 ```
 
 ## 归档 API（serve.js 提供）
 
 | 端点 | 说明 |
 |------|------|
-| `POST /api/save` | 归档结果图。body：`{mode, prompt, params, parentId, imageBase64 \| imageUrl}` |
-| `GET /api/tree` | 返回全部节点（时间树索引） |
-| `GET /api/image/<id>` | 返回节点图片（本地永久，不随 CDN 过期） |
-| `DELETE /api/node/<id>` | 从树中移除节点（仅移除索引，磁盘文件保留，避免破坏其它分支） |
-| `GET /output/` | 归档目录的图片浏览页 |
+| `GET /api/projects` | 项目列表（含节点数与封面） |
+| `POST /api/projects` | 新建项目。body：`{name, note}` |
+| `PATCH /api/projects/<pid>` | 改名 / 更新说明。body：`{name?, note?}` |
+| `DELETE /api/projects/<pid>` | 把项目目录移到 `output/.trash/`（最后一个项目不可删） |
+| `POST /api/projects/<pid>/save` | 在项目内归档结果图。body：`{mode, prompt, params, parentId, imageBase64 \| imageUrl}` |
+| `GET /api/projects/<pid>/tree` | 返回该项目的全部节点（时间树索引） |
+| `GET /api/projects/<pid>/image/<id>` | 返回节点图片（本地永久，不随 CDN 过期） |
+| `DELETE /api/projects/<pid>/node/<id>` | 从树中移除节点（仅移除索引，磁盘文件保留，避免破坏其它分支） |
+| `GET /output/` | 所有项目的归档浏览页 |
+
+旧版端点（`/api/tree`、`/api/save`、`/api/image/<id>`、`/api/node/<id>`）仍然可用，自动映射到第一个项目。
 
 ## 端口
 

@@ -56,6 +56,7 @@ function ActionButton({ icon: Icon, label, onClick, primary, danger, href }) {
 
 export default function Inspector() {
   const tree = useStore((s) => s.tree);
+  const projectId = useStore((s) => s.projectId);
   const selectedId = useStore((s) => s.selectedId);
   const result = useStore((s) => s.result);
   const running = useStore((s) => s.running);
@@ -72,7 +73,7 @@ export default function Inspector() {
         kind: 'node',
         id: selected.id,
         node: selected,
-        src: nodeImage(selected.id),
+        src: nodeImage(projectId, selected.id),
         mode: selected.mode,
         prompt: selected.prompt,
         params: selected.params || {},
@@ -204,7 +205,7 @@ export default function Inspector() {
             </div>
             <p className="text-[10.5px] leading-relaxed text-ink-3">
               {view.kind === 'node'
-                ? '该节点已归档到 output/，图片走本地 /api/image 提供，不随 CDN 链接过期。'
+                ? `该节点已归档到 output/projects/${projectId}/，图片由本地服务提供，不随 CDN 链接过期。`
                 : '本次结果尚未归档完成，或归档失败；可重试生成。'}
             </p>
           </div>
