@@ -1,61 +1,67 @@
-# SenseNova U1.5 Lite Image Studio
+# Image Studio · Multi-model generation with a branching time tree
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-4c82fb.svg)](LICENSE)
 
 **English** · [中文](README.zh-CN.md)
 
-A local studio for [SenseNova U1.5 Lite](https://platform.sensenova.cn/docs) (`sensenova-u1.5-lite`, built on the Neo-unify architecture): text-to-image and image editing. Every result is archived locally, and a draggable time tree gives you git-like branching from any past generation.
+A local studio that speaks to **SenseNova**, **Nano Banana (Gemini)**, **GPT Image** and any **OpenAI-compatible relay**: text-to-image and image editing, every result archived locally, and a branching time tree to walk back through generations.
 
-![UI overview](docs/ui-overview.png)
+![Demo: one prompt, then edits branching into two variants](docs/demo.png)
 
-## Interface
+## Interface: canvas first
 
-A three-pane layout that fills the viewport with no page scrollbar. The UI labels are currently in Chinese.
+The viewport is the canvas; everything else floats on top of it. UI labels are currently in Chinese.
 
-| Pane | Contents |
+| Area | Contents |
 |------|----------|
-| Top bar | Brand, model id, **project switcher**, archive service status, `output/` link |
-| Left, Studio | API key, base URL, mode switch, reference images, prompt, parameters, generate button |
-| Center, History time tree | React Flow canvas: draggable, zoomable, pannable nodes with thumbnails and a minimap |
-| Right, Node inspector | Large preview of the selected node, full parameters, actions (branch from this / reuse params / download / remove) |
+| Top-left island | Brand and the **project switcher** (create / rename / delete) |
+| Top-right island | Node count, **light/dark toggle**, connection settings, `output/` link |
+| Canvas | React Flow time tree: draggable, zoomable, pannable nodes with a minimap. Drop an image onto the canvas to add it as a reference |
+| Bottom command bar | Prompt, model picker, parameter summary, count, generate (`Ctrl` / `⌘` + `Enter`) |
+| Right drawers | Generation parameters (per protocol), connection settings, node inspector |
 
-### Projects: independent history trees
+![Dark theme](docs/ui-overview.jpg)
 
-The top-bar switcher selects the project you are working in. Each project owns its own time tree and archive directory (`output/projects/<id>/`), so unrelated work never mixes. Create a project with a name and an optional note; rename or delete it from the same menu. Deleting moves the whole directory to `output/.trash/` so it can be restored by hand.
+![Light theme](docs/ui-light.jpg)
 
-Existing archives from earlier versions are migrated into a `默认项目` (default project) on first start.
+- **Light and dark themes**: one click in the top-right island. Dark is a darkroom, light is warm paper.
+- **Time tree**: each result is a node. A text-to-image run creates a root; an edit attaches under the node its reference came from, which is what makes git-like branching from any past node possible.
+- **Branching**: click a node, then "基于此编辑" (branch from this) in the inspector. The reference image and prompt are filled in, and the next result attaches under that node.
+- **Projects**: each project owns its own tree and archive directory (`output/projects/<id>/`). Deleting moves the directory to `output/.trash/` so it can be restored by hand.
 
-### Time tree: a draggable generation history
+![Node inspector](docs/ui-inspector.jpg)
 
-![Time tree](docs/ui-tree.png)
+## Channels and protocols
 
-Each result image is a node. A text-to-image run creates a root node; an image edit attaches under the node its reference image came from. That is what makes branching from any historical node possible, the way you would in git. Nodes can be dragged anywhere on the canvas, which also supports zoom, pan, and minimap navigation.
+A channel is a protocol plus a base URL plus an API key; models hang off the channel. Official channels ship with their base URL prefilled; relay channels are yours to fill in.
 
-### Branching from any node
+| Channel | Protocol | Default base URL | Notes |
+|---------|----------|------------------|-------|
+| SenseNova | SenseNova JSON | `https://token.sensenova.cn/v1` | SenseNova official |
+| Nano Banana | Gemini Interactions | `https://generativelanguage.googleapis.com` | Google official |
+| GPT Image | OpenAI Images | `https://api.openai.com/v1` | OpenAI official |
+| Relay · Images protocol | OpenAI Images | yours | New API / One API and other OpenAI-compatible relays |
+| Relay · native Gemini | Gemini generateContent | yours | The relay passes Gemini's native endpoint through |
+| Relay · chat generation | OpenAI-compatible chat | yours | The relay exposes image models on `/chat/completions` |
 
-![Branching from a historical node](docs/ui-edit-branch.png)
+Pick a model in the UI, or type any id into "自定义模型 ID":
 
-Click a node on the tree, then hit "基于此编辑" (branch from this) in the inspector. The reference image and prompt are filled in for you, and the next edit attaches under the node you picked, creating a new branch.
+- **SenseNova**: `sensenova-u1.5-lite`
+- **Nano Banana**: `gemini-nano-banana-2.1`, `gemini-3.1-flash-image`, `gemini-3.1-flash-lite-image`, `gemini-3-pro-image`, `gemini-2.5-flash-image`
+- **GPT Image**: `gpt-image-2.5-sunburst`, `gpt-image-2.5-flare`, `gpt-image-2`, `gpt-image-1.5`, `gpt-image-1-mini`, `chatgpt-image-latest`
 
-## Tech stack
+The parameter drawer swaps its form per protocol:
 
-- **Vite + React 19**: split into components, builds to `dist/`
-- **@xyflow/react (React Flow)**: the time tree canvas. Node dragging, zoom, pan, and minimap come from the library
-- **@dagrejs/dagre**: automatic left-to-right tree layout, plus one-click re-layout
-- **Tailwind CSS v4**: design tokens declared via `@theme`
-- **@phosphor-icons/react**: icons (no emoji)
-- **zustand**: state shared across the three panes
-- **@fontsource-variable/geist**: self-hosted Geist / Geist Mono
+- **SenseNova**: size, output format, response format, watermark, prompt extension, count
+- **Gemini**: aspect ratio (1:1 / 16:9 / 9:16 / 4:3 / 3:4 / 3:2 / 2:3 / 4:5 / 5:4 / 21:9, plus 4:1 / 1:4 / 8:1 / 1:8 on Nano Banana 2.1 and friends), 1K / 2K / 4K, output format, Google Search grounding
+- **OpenAI Images**: size (gpt-image-2 / 2.5 accept any multiple-of-16 resolution), quality (including xhigh / max), background, output format, moderation
 
-## Features
+## Keys and safety
 
-- **Text-to-image**: `POST /v1/images/generations`
-- **Image editing**: `POST /v1/images/edits` (a separate endpoint that requires a reference image)
-- Parameters: `size` (auto plus six 2K/4K presets), `output_format`, `response_format`, `watermark`, `prompt_extend`, `n=1`
-- **Projects**: each project has its own history tree and archive directory; switch projects from the top bar, rename/delete from the same menu. Deleting moves the project to `output/.trash/`
-- **Local archiving**: every result lands in `output/projects/<projectId>/`, indexed by that project's `tree.json`. The server downloads the image itself, which sidesteps both the 24-hour CDN link expiry and browser CORS
-- **Time tree (git-like)**: text-to-image creates root nodes; edits attach under the node their reference came from. Branch from any historical node to evolve non-linearly
-- API key and parameters are stored in localStorage
+- **API keys live only in browser localStorage**, never in a server-side file, one per channel.
+- Generation requests are issued by the **local server** (`POST /api/projects/<pid>/generate`); the key is forwarded to the upstream from memory only. That sidesteps OpenAI's lack of CORS and the variety of relay URLs, and lets the server archive the result directly.
+- The server binds to `127.0.0.1` by default so it never becomes an open proxy on your network. Override with the `HOST` environment variable if you really need to.
+- Base URLs must be `http` or `https`.
 
 ## Quick start
 
@@ -65,7 +71,7 @@ npm run build      # build the frontend into dist/
 npm start          # archive API + same-origin proxy, opens the browser
 ```
 
-Then paste an `sk-` key from the [console](https://platform.sensenova.cn/console/keys) into the page.
+Then open the connection settings (top-right) and paste the API key for the channel you want.
 
 ### Development mode (hot reload)
 
@@ -74,27 +80,42 @@ npm start          # terminal 1: archive API + proxy (9119)
 npm run dev        # terminal 2: Vite dev server (5173, proxies /api and /v1)
 ```
 
-Use `npm run dev` while iterating on the frontend, so you get hot reload. Changes to `serve.js` require restarting `npm start`. Run `npm run build` before publishing.
+Use `npm run dev` while iterating on the frontend. Changes to `serve.js` or `lib/providers.js` require restarting `npm start`. Run `npm run build` before publishing.
+
+### Tests
+
+```bash
+npm test           # node --test: checks request construction and response parsing per protocol against a local fake upstream
+```
 
 ## Project structure
 
 ```
 web/
-  index.html              Vite entry
+  index.html              Vite entry (applies the theme before first paint)
   src/
     main.jsx              entry (fonts, React Flow styles)
-    App.jsx               layout shell, top bar, toast
-    store.js              zustand state (config / generation / archive / branching)
-    api.js                API wrappers (/api/* and the image endpoints)
-    theme.css             design tokens + React Flow dark overrides
+    App.jsx               layout shell and Escape layering
+    store.js              zustand state (channels / params / generation / archive / branching / theme)
+    api.js                API wrappers (/api/*)
+    catalog.js            channel and model catalogue, parameter form definitions
+    theme.css             light/dark tokens, component primitives, React Flow overrides
     components/
-      ControlPanel.jsx    left: studio
-      TreeGraph.jsx       center: React Flow time tree (dagre layout)
-      ImageNode.jsx       tree node card
-      Inspector.jsx       right: node inspector
-      ProjectSwitcher.jsx top bar: project switch / create / rename / delete
+      Canvas.jsx          canvas: React Flow + dagre layout + position persistence
+      ImageNode.jsx       node card (including the pending placeholder)
+      CommandBar.jsx      floating bottom command bar
+      ModelPicker.jsx     model picker (channels, models, custom id)
+      ParamsDrawer.jsx    parameter drawer (per protocol)
+      SettingsSheet.jsx   connection settings (per-channel key / base URL)
+      Inspector.jsx       node inspector
+      Lightbox.jsx        full-screen preview / compare with parent
+      TopBar.jsx          the two top islands
+      ProjectSwitcher.jsx project switch / create / rename / delete
+      Toast.jsx           toast
+lib/providers.js          protocol adapters: five protocols, one return shape
 serve.js                  local server: dist/ + /api archive + /v1 proxy
 proxy.js                  standalone CORS proxy (for opening static files directly)
+tests/providers.test.js   protocol adapter tests
 vite.config.mjs           Vite config (root=web, outDir=../dist, dev proxy)
 docs/                     README screenshots
 output/                   archived images (gitignored)
@@ -107,17 +128,37 @@ output/                   archived images (gitignored)
 
 | Endpoint | Description |
 |----------|-------------|
+| `GET /api/health` | Health check; returns the supported protocols and the bound host |
 | `GET /api/projects` | List projects with node counts and cover images |
 | `POST /api/projects` | Create a project. Body: `{name, note}` |
 | `PATCH /api/projects/<pid>` | Rename / update a project. Body: `{name?, note?}` |
 | `DELETE /api/projects/<pid>` | Move a project directory to `output/.trash/` (the last project cannot be deleted) |
-| `POST /api/projects/<pid>/save` | Archive a result in a project. Body: `{mode, prompt, params, parentId, imageBase64 \| imageUrl}` |
+| `POST /api/projects/<pid>/generate` | **Generate and archive**. Body: `{protocol, baseUrl, apiKey, model, prompt, refs, params, parentId}`; `refs` accepts `{nodeId}` / `{dataUrl}` / `{url}`, up to 14 |
+| `POST /api/projects/<pid>/save` | Archive an image you already have. Body: `{mode, prompt, params, parentId, imageBase64 \| imageUrl}` |
 | `GET /api/projects/<pid>/tree` | Return that project's nodes (its time tree index) |
 | `GET /api/projects/<pid>/image/<id>` | Return a node's image (served locally, so it never expires with the CDN) |
 | `DELETE /api/projects/<pid>/node/<id>` | Remove a node from the tree (index only; the file stays on disk so other branches keep working) |
 | `GET /output/` | Browse all projects' archives |
 
-Legacy endpoints (`/api/tree`, `/api/save`, `/api/image/<id>`, `/api/node/<id>`) still work and map to the first project.
+Legacy endpoints (`/api/tree`, `/api/save`, `/api/image/<id>`, `/api/node/<id>`) still work and map to the first project. Nodes archived by earlier versions have no `provider / protocol / model` fields and still render.
+
+## Protocol adapters (lib/providers.js)
+
+All five protocols share one entry point:
+
+```js
+const { images, text, revisedPrompt, usage, upstream } = await generate({
+  protocol, baseUrl, apiKey, model, prompt, images, params, timeoutMs,
+});
+```
+
+- `sensenova`: `/images/generations` and `/images/edits`, `Authorization: Bearer`
+- `openai-images`: `/images/generations` and `/images/edits` (JSON `images[].image_url` first, multipart `image[]` as fallback; auth failures are never retried)
+- `openai-chat`: `/chat/completions`, reading images out of `message.images` or `content[]`
+- `gemini-interactions`: `POST /v1beta/interactions`, `x-goog-api-key` plus `Api-Revision`, reading images from `steps[].content[]`
+- `gemini-generatecontent`: `POST /v1beta/models/{model}:generateContent`, `responseModalities: ['TEXT','IMAGE']`
+
+Shared behaviour: normalised errors (401 / 429 / safety blocks become readable), timeouts, concurrent fan-out when `n > 1`, base URL validation.
 
 ## Ports
 

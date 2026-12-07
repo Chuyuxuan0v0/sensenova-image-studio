@@ -1,37 +1,109 @@
 @import "tailwindcss";
 
 /* ------------------------------------------------------------------
-   Design tokens - "darkroom" editor theme
-   Base: zinc near-black. One accent: electric blue. No AI-purple,
-   no gradients, no glows. Radius rule: panels 12px, controls 10px,
-   chips 6px, status pills full.
+   设计系统：暗房（darkroom）
+   - 深色：近 OLED 黑 + 极淡的暗房安全灯暖光，让图片自己发亮
+   - 浅色：暖纸白 + 柔和漫射阴影
+   - 一个强调色：暗房安全灯的朱红。不做渐变按钮、不做 AI 紫、不做发光描边
+   - 容器一律「双层嵌套」：外托盘（shell）承重，内芯（core）装内容
+   - 边界用发丝线（半透明），阴影用大扩散低浓度
    ------------------------------------------------------------------ */
+
 @theme {
-  --color-canvas:      #0b0b0e;
-  --color-surface:     #121216;
-  --color-surface-2:   #17171d;
-  --color-surface-3:   #1e1e26;
-  --color-line:        #26262f;
-  --color-line-2:      #33333f;
+  --color-canvas: var(--c-canvas);
+  --color-surface: var(--c-surface);
+  --color-surface-2: var(--c-surface-2);
+  --color-surface-3: var(--c-surface-3);
+  --color-shell: var(--c-shell);
+  --color-hairline: var(--c-hairline);
+  --color-hairline-2: var(--c-hairline-2);
+  --color-ink: var(--c-ink);
+  --color-ink-2: var(--c-ink-2);
+  --color-ink-3: var(--c-ink-3);
+  --color-accent: var(--c-accent);
+  --color-accent-ink: var(--c-accent-ink);
+  --color-accent-soft: var(--c-accent-soft);
+  --color-scrim: var(--scrim);
+  --color-ok: var(--c-ok);
+  --color-warn: var(--c-warn);
+  --color-err: var(--c-err);
 
-  --color-ink:         #edeef2;
-  --color-ink-2:       #a2a3b0;
-  --color-ink-3:       #6d6e7e;
+  /* Lexend：字腔大、字距松，为长时间阅读设计；中文用同源的 Noto Sans SC，
+     两者 x 高度接近，混排不会一边大一边小。等宽用 JetBrains Mono，数字与 ID 更清楚。 */
+  --font-sans: "Lexend Variable", "Noto Sans SC Variable", "MiSans", "Microsoft YaHei UI",
+    "PingFang SC", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "SFMono-Regular", Menlo, Consolas,
+    "Noto Sans SC Variable", monospace;
 
-  --color-accent:      #4c82fb;
-  --color-accent-soft: #1a2740;
-  --color-accent-ink:  #cfe0ff;
+  --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+}
 
-  --color-ok:          #34d399;
-  --color-warn:        #fbbf24;
-  --color-err:         #f87171;
+/* ---- 深色（默认） ---- */
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --c-canvas: #070709;
+  --c-surface: #0e0e11;
+  --c-surface-2: #15151a;
+  --c-surface-3: #1c1c22;
+  --c-shell: rgba(255, 255, 255, 0.035);
+  --c-hairline: rgba(255, 255, 255, 0.085);
+  --c-hairline-2: rgba(255, 255, 255, 0.16);
+  --c-ink: #f3f3f5;
+  --c-ink-2: #a9a9b4;
+  --c-ink-3: #6c6c79;
+  --c-accent: #ff5a36;
+  --c-accent-ink: #ffd9cf;
+  --c-accent-soft: rgba(255, 90, 54, 0.14);
+  --c-ok: #4ade9b;
+  --c-warn: #f5b544;
+  --c-err: #ff6b6b;
 
-  --font-sans: "Geist Variable", "Geist", ui-sans-serif, system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
-  --font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --glass: rgba(16, 16, 20, 0.72);
+  --shadow-shell: 0 32px 80px -28px rgba(0, 0, 0, 0.8), 0 2px 6px -2px rgba(0, 0, 0, 0.5);
+  --shadow-core: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --shadow-float: 0 18px 44px -18px rgba(0, 0, 0, 0.75);
+  --shadow-node: 0 20px 40px -22px rgba(0, 0, 0, 0.85);
+  --shadow-node-hover: 0 28px 60px -24px rgba(0, 0, 0, 0.95);
+  --glow: radial-gradient(900px 620px at 78% -12%, rgba(255, 90, 54, 0.09), transparent 62%),
+    radial-gradient(760px 560px at 6% 108%, rgba(120, 140, 255, 0.055), transparent 60%);
+  --grid-dot: rgba(255, 255, 255, 0.085);
+  --edge: rgba(255, 255, 255, 0.16);
+  --scrim: rgba(4, 4, 6, 0.72);
+}
 
-  --radius-panel: 12px;
-  --radius-ctl: 10px;
-  --radius-chip: 6px;
+/* ---- 浅色 ---- */
+[data-theme="light"] {
+  color-scheme: light;
+  --c-canvas: #f5f3ef;
+  --c-surface: #ffffff;
+  --c-surface-2: #f7f5f1;
+  --c-surface-3: #efede8;
+  --c-shell: rgba(20, 18, 14, 0.04);
+  --c-hairline: rgba(20, 18, 14, 0.09);
+  --c-hairline-2: rgba(20, 18, 14, 0.18);
+  --c-ink: #17161a;
+  --c-ink-2: #5d5b63;
+  --c-ink-3: #918f98;
+  --c-accent: #e2431c;
+  --c-accent-ink: #8f260d;
+  --c-accent-soft: rgba(226, 67, 28, 0.1);
+  --c-ok: #12a06a;
+  --c-warn: #b9780a;
+  --c-err: #d93a3a;
+
+  --glass: rgba(255, 255, 255, 0.84);
+  --shadow-shell: 0 30px 70px -30px rgba(30, 24, 16, 0.28), 0 2px 6px -3px rgba(30, 24, 16, 0.12);
+  --shadow-core: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --shadow-float: 0 16px 40px -20px rgba(30, 24, 16, 0.3);
+  --shadow-node: 0 18px 36px -24px rgba(30, 24, 16, 0.38);
+  --shadow-node-hover: 0 26px 56px -26px rgba(30, 24, 16, 0.5);
+  --glow: radial-gradient(900px 620px at 80% -14%, rgba(226, 67, 28, 0.07), transparent 60%),
+    radial-gradient(760px 560px at 4% 110%, rgba(90, 110, 220, 0.05), transparent 60%);
+  --grid-dot: rgba(20, 18, 14, 0.13);
+  --edge: rgba(20, 18, 14, 0.2);
+  --scrim: rgba(245, 243, 239, 0.78);
 }
 
 html,
@@ -42,107 +114,285 @@ body,
 
 body {
   margin: 0;
-  background: var(--color-canvas);
-  color: var(--color-ink);
+  background: var(--c-canvas);
+  color: var(--c-ink);
   font-family: var(--font-sans);
-  font-feature-settings: "cv01";
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   overscroll-behavior: none;
 }
 
-/* Numbers read as data everywhere */
+/* 画布底光：固定层，不参与滚动重绘 */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: var(--glow);
+}
+
+/* 极淡胶片颗粒：固定层，给纯色平面一点物理质感 */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.028;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
 .tnum {
   font-variant-numeric: tabular-nums;
 }
 
-/* Focus ring: one style, keyboard-only */
+/* 键盘焦点：只有一种样式 */
 :where(button, a, input, select, textarea, [tabindex]):focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--c-accent);
   outline-offset: 2px;
 }
 
-/* Scrollbars sized to the theme */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-line-2) transparent;
-}
+/* 滚动条：浮层里的原生滚动条太粗会破坏玻璃质感。
+   Chromium / Electron 走 ::-webkit-scrollbar；标准属性 scrollbar-width / scrollbar-color
+   只留给 Firefox —— 一旦同时声明，Chromium 会直接忽略伪元素。 */
 *::-webkit-scrollbar {
-  width: 9px;
-  height: 9px;
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
 }
 *::-webkit-scrollbar-thumb {
-  background: var(--color-line-2);
+  background: var(--c-hairline-2);
   border-radius: 999px;
-  border: 2px solid transparent;
+  border: 3px solid transparent;
   background-clip: content-box;
 }
 *::-webkit-scrollbar-thumb:hover {
-  background: #454554;
+  background: var(--c-ink-3);
   background-clip: content-box;
 }
+@supports (-moz-appearance: none) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--c-hairline-2) transparent;
+  }
+}
 
-/* ---------------- React Flow theme overrides ---------------- */
+/* ---------------- 组件基元 ---------------- */
+@layer components {
+  /* 外托盘：承重、投影、发丝线 */
+  .shell {
+    border-radius: 26px;
+    padding: 5px;
+    background: var(--c-shell);
+    border: 1px solid var(--c-hairline);
+    box-shadow: var(--shadow-shell);
+  }
+
+  /* 内芯：装内容，只在浮层上做毛玻璃 */
+  .core {
+    border-radius: 21px;
+    background: var(--glass);
+    border: 1px solid var(--c-hairline);
+    box-shadow: var(--shadow-core);
+  }
+
+  .core-solid {
+    border-radius: 21px;
+    background: var(--c-surface);
+    border: 1px solid var(--c-hairline);
+    box-shadow: var(--shadow-core);
+  }
+
+  .blur-glass {
+    backdrop-filter: blur(28px) saturate(1.5);
+    -webkit-backdrop-filter: blur(28px) saturate(1.5);
+  }
+
+  /* 药丸按钮 */
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    border-radius: 999px;
+    border: 1px solid var(--c-hairline);
+    background: transparent;
+    color: var(--c-ink-2);
+    transition: transform 0.4s var(--ease-spring), background-color 0.3s var(--ease-spring),
+      border-color 0.3s var(--ease-spring), color 0.3s var(--ease-spring);
+  }
+  .pill:hover {
+    border-color: var(--c-hairline-2);
+    background: var(--c-shell);
+    color: var(--c-ink);
+  }
+  .pill:active {
+    transform: scale(0.98);
+  }
+
+  /* 主按钮：药丸 + 右侧嵌套图标圆 */
+  .btn-primary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.625rem;
+    border-radius: 999px;
+    background: var(--c-accent);
+    color: #fff;
+    font-weight: 600;
+    transition: transform 0.4s var(--ease-spring), filter 0.3s var(--ease-spring);
+  }
+  .btn-primary:hover {
+    filter: brightness(1.07);
+  }
+  .btn-primary:active {
+    transform: scale(0.975);
+  }
+  .btn-primary:disabled {
+    cursor: not-allowed;
+    filter: saturate(0.4) brightness(0.8);
+  }
+  .btn-icon {
+    display: grid;
+    place-items: center;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.18);
+    transition: transform 0.5s var(--ease-spring), background-color 0.3s var(--ease-spring);
+  }
+  .btn-primary:hover .btn-icon {
+    transform: translate(2px, -1px) scale(1.06);
+    background: rgba(255, 255, 255, 0.26);
+  }
+
+  /* 输入框 */
+  .field {
+    width: 100%;
+    border-radius: 14px;
+    border: 1px solid var(--c-hairline);
+    background: var(--c-surface-2);
+    color: var(--c-ink);
+    transition: border-color 0.3s var(--ease-spring), background-color 0.3s var(--ease-spring);
+  }
+  .field::placeholder {
+    color: var(--c-ink-3);
+  }
+  .field:hover {
+    border-color: var(--c-hairline-2);
+  }
+  .field:focus {
+    outline: none;
+    border-color: var(--c-accent);
+    background: var(--c-surface);
+  }
+
+  /* 眉标小标签 */
+  .eyebrow {
+    border-radius: 999px;
+    border: 1px solid var(--c-hairline);
+    padding: 0.125rem 0.625rem;
+    font-size: 12px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--c-ink-3);
+  }
+
+  /* 侧栏滑入 */
+  .sheet {
+    transition: transform 0.55s var(--ease-spring), opacity 0.4s var(--ease-spring);
+  }
+  .sheet-in {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  .sheet-out {
+    transform: translateX(24px);
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+/* ---------------- 动效 ---------------- */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.animate-rise {
+  animation: rise 0.6s var(--ease-out-quint) both;
+}
+
+@keyframes shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+.shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, var(--c-hairline) 50%, transparent 80%);
+  animation: shimmer 1.8s var(--ease-spring) infinite;
+}
+
+/* ---------------- React Flow 主题覆盖 ---------------- */
 .react-flow {
   --xy-background-color: transparent;
-  --xy-edge-stroke: #3a3a48;
+  --xy-edge-stroke: var(--edge);
   --xy-edge-stroke-width: 1.5;
-  --xy-edge-stroke-selected: var(--color-accent);
+  --xy-edge-stroke-selected: var(--c-accent);
   --xy-attribution-background-color: transparent;
 }
 .react-flow__attribution {
   background: transparent;
-  color: var(--color-ink-3);
-  font-size: 9px;
+  color: var(--c-ink-3);
+  font-size: 12px;
+  opacity: 0.6;
 }
 .react-flow__attribution a {
-  color: var(--color-ink-3);
+  color: inherit;
 }
 .react-flow__handle {
   width: 7px;
   height: 7px;
-  background: var(--color-line-2);
-  border: 1px solid var(--color-surface);
+  background: var(--c-hairline-2);
+  border: 1px solid var(--c-canvas);
+  opacity: 0;
+  transition: opacity 0.3s var(--ease-spring);
+}
+.react-flow__node:hover .react-flow__handle,
+.react-flow__node.selected .react-flow__handle {
+  opacity: 1;
 }
 .react-flow__node {
   font-family: var(--font-sans);
 }
-.react-flow__controls {
-  box-shadow: none;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-ctl);
-  overflow: hidden;
-  background: var(--color-surface-2);
+.react-flow__node.selected {
+  outline: none;
 }
-.react-flow__controls-button {
-  background: var(--color-surface-2);
-  border-bottom: 1px solid var(--color-line);
-  color: var(--color-ink-2);
-  width: 26px;
-  height: 26px;
-}
-.react-flow__controls-button:hover {
-  background: var(--color-surface-3);
-  color: var(--color-ink);
-}
-.react-flow__controls-button svg {
-  fill: currentColor;
+.react-flow__edge.hot .react-flow__edge-path {
+  stroke: var(--c-accent);
+  stroke-width: 2;
 }
 .react-flow__minimap {
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-ctl);
+  border: 1px solid var(--c-hairline);
+  border-radius: 16px;
   overflow: hidden;
-  background: var(--color-surface-2) !important;
+  background: var(--c-surface) !important;
+  box-shadow: var(--shadow-float);
 }
 .react-flow__minimap-mask {
-  fill: rgba(11, 11, 14, 0.72);
-  stroke: var(--color-line-2);
+  fill: var(--scrim);
+  stroke: var(--c-hairline);
   stroke-width: 1;
-}
-
-/* Edge highlight for the path to the selected node */
-.react-flow__edge.hot .react-flow__edge-path {
-  stroke: var(--color-accent);
-  stroke-width: 2;
 }
 
 @media (prefers-reduced-motion: reduce) {

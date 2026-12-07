@@ -1,36 +1,10 @@
 import { create } from 'zustand';
-import {
-  MODEL,
-  DEFAULT_BASE,
-  fetchTree,
-  saveNode,
-  removeNode,
-  requestImage,
-  fetchProjects,
-  createProject as apiCreateProject,
-  updateProject as apiUpdateProject,
-  deleteProject as apiDeleteProject,
-  nodeImage,
-} from './api.js';
-
-// SenseNova 的图片编辑接口要求 image_url 是公网 http(s) URL 或 data URL。
-// 本地归档节点走的是 /api/image/<id> 这种相对地址，上游无法访问也会校验失败，
-// 所以发送前要先把非 http / 非 data 的地址转成 data URL。
-async function toDataUrl(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`参考图读取失败：${url} (HTTP ${res.status})`);
-  const blob = await res.blob();
-  return await new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(new Error(`参考图编码失败：${url}`));
-    reader.readAsDataURL(blob);
-  });
-}
+import * as api from './api.js';
+import { CHANNELS, channelById, DEFAULT_PARAMS, sanitizeParams } from './catalog.js';
 
 const read = (key, fallback) => {
   try {
-    const raw = localStorage.getItem(key);
+    const raw = localStorage.getItem(`studio.${key}`);
     return raw == null ? fallback : JSON.parse(raw);
   } catch {
     return fallback;
@@ -38,302 +12,406 @@ const read = (key, fallback) => {
 };
 const write = (key, value) => {
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    localStorage.setItem(`studio.${key}`, JSON.stringify(value));
   } catch {
-    /* localStorage unavailable - non-fatal */
+    /* 隐私模式下 localStorage 不可用，不致命 */
   }
 };
 
-const CONFIG_KEYS = [
-  'apiKey',
-  'baseUrl',
-  'size',
-  'outputFormat',
-  'responseFormat',
-  'watermark',
-  'promptExtend',
-];
+const systemTheme = () =>
+  typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
 
-export const useStore = create((set, get) => {
-  const persist = () => {
+/** 旧版本把配置存在 sn.* 下，这里搬到新的渠道结构，避免老用户丢 Key */
+function migrateLegacy() {
+  const legacyKey = read('sn.apiKey', '') || (() => {
+    try {
+      const raw = localStorage.getItem('sn.apiKey');
+      return raw ? JSON.parse(raw) : '';
+    } catch {
+      return '';
+    }
+  })();
+  if (!legacyKey) return null;
+  return { apiKey: legacyKey };
+}
+
+const legacy = migrateLegacy();
+
+const defaultModelByChannel = Object.fromEntries(
+  CHANNELS.map((c) => [c.id, c.models[0]?.id || ''])
+);
+
+const initialConfigs = read('channelConfigs', {});
+if (legacy?.apiKey && !initialConfigs.sensenova?.apiKey) {
+  initialConfigs.sensenova = { ...(initialConfigs.sensenova || {}), apiKey: legacy.apiKey };
+}
+
+function applyTheme(theme) {
+  if (typeof document === 'undefined') return;
+  document.documentElement.dataset.theme = theme;
+}
+
+let toastTimer = null;
+
+export const useStore = create((set, get) => ({
+  // ---- 持久化的偏好 ----
+  theme: read('theme', systemTheme()),
+  channelConfigs: initialConfigs, // { [channelId]: { apiKey, baseUrl, customModel } }
+  modelByChannel: { ...defaultModelByChannel, ...read('modelByChannel', {}) },
+  params: { ...DEFAULT_PARAMS, ...read('params', {}) },
+  activeChannel: read('activeChannel', 'sensenova'),
+  projectId: read('projectId', null),
+
+  // ---- 会话状态 ----
+  projects: [],
+  projectsError: null,
+  tree: [],
+  treeError: null,
+  selectedId: null,
+  inspectorOpen: false,
+  prompt: '',
+  refs: [], // [{ id, kind: 'node'|'upload'|'url', nodeId?, dataUrl?, url?, thumb }]
+  running: false,
+  pending: [], // [{ id, parentId, startedAt, count, prompt }]
+  error: null,
+  toast: null,
+  paramsOpen: false,
+  settingsOpen: false,
+  lightbox: null, // { nodeId, compare }
+  relayoutNonce: 0,
+  focusNonce: 0,
+
+  // ---- 主题 ----
+  setTheme: (theme) => {
+    applyTheme(theme);
+    write('theme', theme);
+    set({ theme });
+  },
+  toggleTheme: () => get().setTheme(get().theme === 'dark' ? 'light' : 'dark'),
+
+  // ---- 提示条 ----
+  setToast: (toast) => {
+    set({ toast });
+    if (toastTimer) clearTimeout(toastTimer);
+    if (toast) toastTimer = setTimeout(() => set({ toast: null }), 3200);
+  },
+  setError: (error) => set({ error }),
+
+  // ---- 面板 ----
+  setParamsOpen: (paramsOpen) => set({ paramsOpen, settingsOpen: false }),
+  setSettingsOpen: (settingsOpen) => set({ settingsOpen, paramsOpen: false }),
+  openLightbox: (nodeId, compare = false) => set({ lightbox: { nodeId, compare } }),
+  closeLightbox: () => set({ lightbox: null }),
+  relayout: () => set((s) => ({ relayoutNonce: s.relayoutNonce + 1 })),
+  focusPrompt: () => set((s) => ({ focusNonce: s.focusNonce + 1 })),
+
+  // ---- 渠道与模型 ----
+  setActiveChannel: (activeChannel) => {
+    write('activeChannel', activeChannel);
+    set({ activeChannel, error: null });
+  },
+  setModel: (channelId, modelId) => {
+    const modelByChannel = { ...get().modelByChannel, [channelId]: modelId };
+    write('modelByChannel', modelByChannel);
+    set({ modelByChannel });
+  },
+  setChannelConfig: (channelId, patch) => {
+    const channelConfigs = {
+      ...get().channelConfigs,
+      [channelId]: { ...(get().channelConfigs[channelId] || {}), ...patch },
+    };
+    write('channelConfigs', channelConfigs);
+    set({ channelConfigs });
+  },
+  setParam: (protocol, key, value) => {
+    const params = { ...get().params, [protocol]: { ...(get().params[protocol] || {}), [key]: value } };
+    write('params', params);
+    set({ params });
+  },
+  resetParams: (protocol) => {
+    const params = { ...get().params, [protocol]: { ...DEFAULT_PARAMS[protocol] } };
+    write('params', params);
+    set({ params });
+  },
+
+  // ---- 项目 ----
+  loadProjects: async () => {
+    try {
+      const projects = await api.fetchProjects();
+      const current = get().projectId;
+      const next = projects.some((p) => p.id === current) ? current : projects[0]?.id || null;
+      set({ projects, projectsError: null });
+      if (next !== current) {
+        set({ projectId: next });
+        write('projectId', next);
+      }
+      return projects;
+    } catch (e) {
+      set({ projectsError: e.message });
+      return [];
+    }
+  },
+
+  selectProject: async (projectId) => {
     const s = get();
-    CONFIG_KEYS.forEach((k) => write(`sn.${k}`, s[k]));
-  };
+    if (!projectId || projectId === s.projectId) return;
+    // 换项目 = 换一棵独立的时间树，参考图与选中节点都跟旧项目绑定，必须清掉
+    set({
+      projectId,
+      tree: [],
+      selectedId: null,
+      inspectorOpen: false,
+      error: null,
+      refs: [],
+      pending: [],
+    });
+    write('projectId', projectId);
+    await get().loadTree();
+    const p = get().projects.find((x) => x.id === projectId);
+    get().setToast(`已切换到「${p?.name || projectId}」`);
+  },
 
-  return {
-    // ---- persisted config ----
-    apiKey: read('sn.apiKey', ''),
-    baseUrl: read('sn.baseUrl', DEFAULT_BASE),
-    size: read('sn.size', 'auto'),
-    outputFormat: read('sn.outputFormat', 'png'),
-    responseFormat: read('sn.responseFormat', 'b64_json'),
-    watermark: read('sn.watermark', true),
-    promptExtend: read('sn.promptExtend', true),
+  createProject: async ({ name, note }) => {
+    try {
+      const project = await api.createProject({ name, note });
+      set((s) => ({ projects: [...s.projects, project] }));
+      await get().selectProject(project.id);
+      get().setToast(`已创建项目「${project.name}」`);
+      return project;
+    } catch (e) {
+      set({ error: `创建项目失败：${e.message}` });
+      return null;
+    }
+  },
 
-    // ---- session state ----
-    projectId: read('sn.projectId', null),
-    projects: [],
-    projectsError: null,
-    mode: 'generate', // 'generate' | 'edit'
-    prompt: '',
-    images: [], // edit refs: [{ image_url, thumb, sourceNodeId? }]
-    tree: [],
-    treeError: null,
-    selectedId: null,
-    running: false,
-    error: null,
-    result: null, // { src, nodeId, mode, params, prompt, elapsedMs }
-    toast: null,
+  renameProject: async (id, patch) => {
+    try {
+      const project = await api.updateProject(id, patch);
+      set((s) => ({ projects: s.projects.map((p) => (p.id === id ? project : p)) }));
+      get().setToast(`已更新项目「${project.name}」`);
+      return project;
+    } catch (e) {
+      set({ error: `更新项目失败：${e.message}` });
+      return null;
+    }
+  },
 
-    setConfig: (patch) => {
-      set(patch);
-      persist();
-    },
-    setMode: (mode) => set({ mode }),
-    setPrompt: (prompt) => set({ prompt }),
-    setError: (error) => set({ error }),
-    setToast: (toast) => set({ toast }),
-    select: (selectedId) => set({ selectedId }),
-
-    // ---- 项目 ----
-    loadProjects: async () => {
-      try {
-        const projects = await fetchProjects();
-        const current = get().projectId;
-        const next = projects.some((p) => p.id === current) ? current : projects[0]?.id || null;
-        set({ projects, projectsError: null });
-        if (next !== current) {
-          set({ projectId: next });
-          write('sn.projectId', next);
-        }
-        return projects;
-      } catch (e) {
-        set({ projectsError: e.message });
-        return [];
+  deleteProject: async (id) => {
+    try {
+      await api.deleteProject(id);
+      const wasCurrent = get().projectId === id;
+      const projects = get().projects.filter((p) => p.id !== id);
+      set({ projects });
+      if (wasCurrent) {
+        const next = projects[0];
+        if (next) await get().selectProject(next.id);
+        else set({ projectId: null, tree: [], selectedId: null, inspectorOpen: false });
       }
-    },
+      get().setToast('项目已移入 output/.trash');
+    } catch (e) {
+      set({ error: `删除项目失败：${e.message}` });
+    }
+  },
 
-    selectProject: async (projectId) => {
-      const s = get();
-      if (!projectId || projectId === s.projectId) return;
-      // 换项目 = 换一棵独立的时间树；参考图/选中节点都与旧项目绑定，必须清掉
-      set({
-        projectId,
-        tree: [],
-        selectedId: null,
-        result: null,
-        error: null,
-        images: [],
-        mode: 'generate',
-        prompt: '',
-      });
-      write('sn.projectId', projectId);
+  // ---- 时间树 ----
+  loadTree: async () => {
+    const projectId = get().projectId;
+    if (!projectId) {
+      set({ tree: [], treeError: null });
+      return;
+    }
+    try {
+      const tree = await api.fetchTree(projectId);
+      if (get().projectId !== projectId) return; // 切换项目后丢弃旧响应
+      set({ tree, treeError: null });
+    } catch (e) {
+      if (get().projectId !== projectId) return;
+      set({ treeError: e.message });
+    }
+  },
+
+  select: (selectedId) => set({ selectedId, inspectorOpen: Boolean(selectedId) }),
+  closeInspector: () => set({ inspectorOpen: false }),
+
+  deleteNode: async (node) => {
+    try {
+      const projectId = get().projectId;
+      if (!projectId) return set({ error: '请先选择项目。' });
+      await api.removeNode(projectId, node.id);
+      if (get().selectedId === node.id) set({ selectedId: null, inspectorOpen: false });
+      get().setToast(`已移除节点 ${node.id}`);
       await get().loadTree();
-      const p = get().projects.find((x) => x.id === projectId);
-      set({ toast: `已切换到「${p?.name || projectId}」` });
-    },
+      await get().loadProjects();
+    } catch (e) {
+      set({ error: `删除失败：${e.message}` });
+    }
+  },
 
-    createProject: async ({ name, note }) => {
-      try {
-        const project = await apiCreateProject({ name, note });
-        set((s) => ({ projects: [...s.projects, project] }));
-        await get().selectProject(project.id);
-        set({ toast: `已创建项目「${project.name}」` });
-        return project;
-      } catch (e) {
-        set({ error: `创建项目失败：${e.message}` });
-        return null;
+  // ---- 参考图 ----
+  addRefFromNode: (node) => {
+    const projectId = get().projectId;
+    const src = api.nodeImage(projectId, node.id);
+    set((s) => {
+      if (s.refs.some((r) => r.kind === 'node' && r.nodeId === node.id)) {
+        return { toast: `节点 ${node.id} 已在参考图里` };
       }
-    },
+      return {
+        refs: [...s.refs, { id: `ref-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, kind: 'node', nodeId: node.id, thumb: src }],
+      };
+    });
+  },
+  addRefFromUrl: (url) => {
+    if (!url.trim()) return;
+    set((s) => ({
+      refs: [...s.refs, { id: `ref-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, kind: 'url', url: url.trim(), thumb: url.trim() }],
+    }));
+  },
+  addRefFromFiles: (fileList) => {
+    Array.from(fileList || []).forEach((file) => {
+      if (!file.type.startsWith('image/')) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        set((s) => ({
+          refs: [
+            ...s.refs,
+            { id: `ref-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, kind: 'upload', dataUrl: reader.result, thumb: reader.result, name: file.name },
+          ],
+        }));
+      };
+      reader.readAsDataURL(file);
+    });
+  },
+  removeRef: (id) => set((s) => ({ refs: s.refs.filter((r) => r.id !== id) })),
+  clearRefs: () => set({ refs: [] }),
 
-    renameProject: async (id, patch) => {
-      try {
-        const project = await apiUpdateProject(id, patch);
-        set((s) => ({ projects: s.projects.map((p) => (p.id === id ? project : p)) }));
-        set({ toast: `已更新项目「${project.name}」` });
-        return project;
-      } catch (e) {
-        set({ error: `更新项目失败：${e.message}` });
-        return null;
-      }
-    },
-
-    deleteProject: async (id) => {
-      try {
-        await apiDeleteProject(id);
-        const wasCurrent = get().projectId === id;
-        const projects = get().projects.filter((p) => p.id !== id);
-        set({ projects });
-        if (wasCurrent) {
-          const next = projects[0];
-          if (next) await get().selectProject(next.id);
-          else set({ projectId: null, tree: [], selectedId: null, result: null });
+  /** 以某个历史节点为参考开分支：参考图与 prompt 自动回填，新结果挂在该节点之下 */
+  branchFrom: (node) => {
+    const projectId = get().projectId;
+    const src = api.nodeImage(projectId, node.id);
+    const patch = {
+      prompt: node.prompt || '',
+      refs: [{ id: `ref-${Date.now()}`, kind: 'node', nodeId: node.id, thumb: src }],
+      selectedId: node.id,
+      inspectorOpen: true,
+      error: null,
+    };
+    // 尽量沿用该节点当时的模型，找不到就保持当前选择
+    if (node.protocol) {
+      const channel = CHANNELS.find((c) => c.protocol === node.protocol && (!node.provider || c.id === node.provider));
+      if (channel) {
+        patch.activeChannel = channel.id;
+        write('activeChannel', channel.id);
+        const known = channel.models.some((m) => m.id === node.model);
+        if (known) {
+          patch.modelByChannel = { ...get().modelByChannel, [channel.id]: node.model };
+          write('modelByChannel', patch.modelByChannel);
+        } else if (node.model) {
+          patch.channelConfigs = {
+            ...get().channelConfigs,
+            [channel.id]: { ...(get().channelConfigs[channel.id] || {}), customModel: node.model },
+          };
+          write('channelConfigs', patch.channelConfigs);
         }
-        set({ toast: '项目已移入 output/.trash' });
-      } catch (e) {
-        set({ error: `删除项目失败：${e.message}` });
       }
-    },
+    }
+    set(patch);
+    get().setToast(`已基于节点 ${node.id} 开分支`);
+    get().focusPrompt();
+  },
 
-    addImage: (img) => set((s) => ({ images: [...s.images, img] })),
-    removeImage: (i) => set((s) => ({ images: s.images.filter((_, idx) => idx !== i) })),
-    clearImages: () => set({ images: [] }),
+  /** 复用节点的 prompt 与参数，做一次新的文生图 */
+  reuse: (node) => {
+    const patch = { prompt: node.prompt || '', refs: [], error: null, selectedId: node.id, inspectorOpen: true };
+    if (node.protocol && node.params) {
+      patch.params = { ...get().params, [node.protocol]: { ...DEFAULT_PARAMS[node.protocol], ...node.params } };
+      write('params', patch.params);
+    }
+    set(patch);
+    get().setToast(`已复用节点 ${node.id} 的 prompt 与参数`);
+    get().focusPrompt();
+  },
 
-    loadTree: async () => {
-      const projectId = get().projectId;
-      if (!projectId) {
-        set({ tree: [], treeError: null });
-        return;
-      }
-      try {
-        const tree = await fetchTree(projectId);
-        if (get().projectId !== projectId) return; // 切换项目后丢弃旧响应
-        set({ tree, treeError: null });
-      } catch (e) {
-        if (get().projectId !== projectId) return;
-        set({ treeError: e.message });
-      }
-    },
+  setPrompt: (prompt) => set({ prompt }),
 
-    /** 以某个历史节点为参考开分支：切到编辑模式 */
-    branchFromNode: (node) => {
-      const projectId = get().projectId;
-      const src = nodeImage(projectId, node.id);
-      set({
-        mode: 'edit',
-        prompt: node.prompt || '',
-        images: [{ image_url: src, thumb: src, sourceNodeId: node.id }],
-        size: node.params?.size || 'auto',
-        outputFormat: node.params?.output_format || 'png',
-        responseFormat: node.params?.response_format || get().responseFormat,
-        watermark: node.params?.watermark ?? get().watermark,
-        promptExtend: node.params?.prompt_extend ?? get().promptExtend,
-        selectedId: node.id,
-        error: null,
-        toast: `已在节点 ${node.id} 上分支编辑`,
+  // ---- 生成 ----
+  run: async () => {
+    const s = get();
+    const channel = channelById(s.activeChannel);
+    if (!channel) return set({ error: '请先选择一个渠道。' });
+    const cfg = s.channelConfigs[channel.id] || {};
+    const modelId = (cfg.customModel || '').trim() || s.modelByChannel[channel.id] || channel.models[0]?.id;
+    const baseUrl = (cfg.baseUrl || '').trim() || channel.baseUrl;
+
+    if (!s.projectId) return set({ error: '请先在左上角选择或创建一个项目。' });
+    if (!cfg.apiKey?.trim()) {
+      set({ error: `还没有填写「${channel.name}」的 API Key。`, settingsOpen: true, paramsOpen: false });
+      return;
+    }
+    if (!baseUrl) {
+      set({ error: `「${channel.name}」需要先填写 Base URL。`, settingsOpen: true, paramsOpen: false });
+      return;
+    }
+    const prompt = s.prompt.trim();
+    if (!prompt) return set({ error: 'Prompt 不能为空。' });
+
+    const protocol = channel.protocol;
+    const params = sanitizeParams(protocol, { ...DEFAULT_PARAMS[protocol], ...(s.params[protocol] || {}) });
+    const refsPayload = s.refs.map((r) =>
+      r.kind === 'node' ? { nodeId: r.nodeId } : r.kind === 'upload' ? { dataUrl: r.dataUrl } : { url: r.url }
+    );
+    const parentId = s.refs.find((r) => r.kind === 'node')?.nodeId || null;
+    const tempId = `pending-${Date.now()}`;
+    const projectName = s.projects.find((p) => p.id === s.projectId)?.name;
+
+    set({
+      running: true,
+      error: null,
+      pending: [...s.pending, { id: tempId, parentId, startedAt: Date.now(), count: params.n || 1, prompt }],
+    });
+
+    try {
+      const res = await api.generate(s.projectId, {
+        protocol,
+        baseUrl,
+        apiKey: cfg.apiKey.trim(),
+        model: modelId,
+        provider: channel.id,
+        prompt,
+        refs: refsPayload,
+        params,
+        parentId,
       });
-    },
-
-    /** 复用节点的 prompt 与参数，做一次新的文生图 */
-    reuseNode: (node) =>
-      set({
-        mode: 'generate',
-        prompt: node.prompt || '',
-        size: node.params?.size || 'auto',
-        outputFormat: node.params?.output_format || 'png',
-        responseFormat: node.params?.response_format || get().responseFormat,
-        watermark: node.params?.watermark ?? get().watermark,
-        promptExtend: node.params?.prompt_extend ?? get().promptExtend,
-        selectedId: node.id,
-        error: null,
-        toast: `已复用节点 ${node.id} 的参数`,
-      }),
-
-    deleteNode: async (node) => {
-      try {
-        const projectId = get().projectId;
-        if (!projectId) return set({ error: '请先选择项目。' });
-        await removeNode(projectId, node.id);
-        set({ toast: `已移除节点 ${node.id}` });
-        await get().loadTree();
-        await get().loadProjects();
-      } catch (e) {
-        set({ error: `删除失败：${e.message}` });
+      const stillHere = get().projectId === s.projectId;
+      await get().loadTree();
+      await get().loadProjects();
+      set((st) => ({ pending: st.pending.filter((p) => p.id !== tempId) }));
+      if (stillHere) {
+        set({ selectedId: res.nodes?.[0]?.id || null, inspectorOpen: true });
+        get().setToast(`已归档 ${res.nodes.length} 个节点 · ${(res.elapsedMs / 1000).toFixed(1)}s`);
+      } else {
+        get().setToast(`已归档到「${projectName || s.projectId}」`);
       }
-    },
+    } catch (e) {
+      set((st) => ({ pending: st.pending.filter((p) => p.id !== tempId), error: formatError(e) }));
+    } finally {
+      set({ running: false });
+    }
+  },
+}));
 
-    run: async () => {
-      const s = get();
-      if (!s.projectId) return set({ error: '请先在顶栏选择或创建一个项目。' });
-      if (!s.apiKey.trim()) return set({ error: '请先填写 API Key。' });
-      const prompt = s.prompt.trim();
-      if (!prompt) return set({ error: s.mode === 'edit' ? '编辑指令不能为空。' : 'Prompt 不能为空。' });
-      if (s.mode === 'edit' && s.images.length === 0)
-        return set({ error: '图片编辑至少需要一张参考图，可上传或从时间树选节点。' });
+function formatError(e) {
+  let msg = e?.message || String(e);
+  if (e?.upstream?.status === 401 || e?.status === 401) msg = `API Key 无效或已过期（401）：${msg}`;
+  else if (e?.upstream?.status === 429) msg = `上游限流或额度不足（429）：${msg}`;
+  if (e instanceof TypeError && /Failed to fetch|NetworkError/i.test(msg)) {
+    msg = '连不上本地服务，确认 npm start 正在运行后重试。';
+  }
+  return msg;
+}
 
-      set({ running: true, error: null });
-      const t0 = performance.now();
-      try {
-        const params = {
-          size: s.size,
-          output_format: s.outputFormat,
-          response_format: s.responseFormat,
-          watermark: s.watermark,
-          prompt_extend: s.promptExtend,
-        };
-        const isEdit = s.mode === 'edit';
-        // 编辑模式：把本地 / 相对地址（如 /api/image/<id>）转成 data URL，
-        // 公网 http(s) 链接和已上传的 data URL 原样放行。
-        const images = isEdit
-          ? await Promise.all(
-              s.images.map(async (i) => {
-                let url = i.image_url;
-                if (!/^(https?:|data:)/i.test(url)) url = await toDataUrl(url);
-                return { image_url: url };
-              })
-            )
-          : undefined;
-        const body = isEdit
-          ? {
-              model: MODEL,
-              images,
-              prompt,
-              n: 1,
-              size: params.size,
-              response_format: params.response_format,
-              watermark: params.watermark,
-              prompt_extend: params.prompt_extend,
-            }
-          : { model: MODEL, prompt, n: 1, ...params };
-
-        const src = await requestImage({
-          baseUrl: s.baseUrl,
-          apiKey: s.apiKey,
-          path: isEdit ? '/images/edits' : '/images/generations',
-          body,
-        });
-
-        const elapsedMs = Math.round(performance.now() - t0);
-        // 生成期间可能已切换项目：结果只回填到发起生成的那个项目
-        const stillHere = () => get().projectId === s.projectId;
-        const projectName = s.projects.find((p) => p.id === s.projectId)?.name;
-        if (stillHere()) {
-          set({ result: { src, nodeId: null, mode: s.mode, params, prompt, elapsedMs } });
-        }
-
-        // 归档到发起生成的项目 output/projects/<pid>/
-        const parentId = isEdit ? s.images[0]?.sourceNodeId || null : null;
-        try {
-          const node = await saveNode(s.projectId, {
-            mode: s.mode,
-            prompt,
-            parentId,
-            elapsedMs,
-            params,
-            ...(src.startsWith('data:') ? { imageBase64: src } : { imageUrl: src }),
-          });
-          if (stillHere()) {
-            set((st) => ({ result: { ...st.result, nodeId: node.id }, selectedId: node.id }));
-          }
-          await get().loadTree();
-          await get().loadProjects();
-          set({
-            toast: stillHere()
-              ? `已归档节点 ${node.id}`
-              : `已归档到「${projectName || s.projectId}」的节点 ${node.id}`,
-          });
-        } catch (e) {
-          set({ toast: `归档失败：${e.message}` });
-        }
-      } catch (err) {
-        let m = err?.message || String(err);
-        if (err instanceof TypeError && /Failed to fetch|NetworkError/i.test(m)) {
-          m = `网络请求失败，确认服务已启动（npm start 或 npm run dev），或 Base URL 是否正确。原始错误：${m}`;
-        }
-        set({ error: m });
-      } finally {
-        set({ running: false });
-      }
-    },
-  };
-});
+/** 启动：应用主题 + 拉项目与树 */
+export async function bootstrap() {
+  applyTheme(useStore.getState().theme);
+  await useStore.getState().loadProjects();
+  await useStore.getState().loadTree();
+}

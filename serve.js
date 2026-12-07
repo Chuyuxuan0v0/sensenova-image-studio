@@ -1,5 +1,6 @@
 // serve.js — 一体化本地服务
-// ① 页面 (/)  ② 官方接口同源代理 (/v1/*)  ③ 本地归档 API (/api/*)
+// ① 页面 (/)  ② 生成 API (/api/projects/<pid>/generate)  ③ 本地归档 API (/api/*)
+// ④ 旧版官方接口同源代理 (/v1/*，保留兼容)
 // 用法： npm start  或  node serve.js
 
 const http = require('http');
@@ -7,17 +8,23 @@ const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const { exec } = require('child_process');
+const providers = require('./lib/providers');
 
 const PORT = process.env.PORT || 9119;
+// 默认只监听本机：生成端点会带着 API Key 转发到上游，不能暴露给局域网。
+// 需要给别的设备用时显式设置 HOST=0.0.0.0。
+const HOST = process.env.HOST || '127.0.0.1';
 const UPSTREAM_HOST = 'token.sensenova.cn';
 const ROOT = __dirname;
 const DIST_DIR = path.join(ROOT, 'dist');
 const INDEX = path.join(DIST_DIR, 'index.html');
-const OUT_DIR = path.join(ROOT, 'output');
+// 测试时用 SENSENOVA_OUT_DIR 指到临时目录，避免动到真实归档
+const OUT_DIR = process.env.SENSENOVA_OUT_DIR || path.join(ROOT, 'output');
 const PROJECTS_DIR = path.join(OUT_DIR, 'projects');
 const PROJECTS_FILE = path.join(OUT_DIR, 'projects.json');
 const TRASH_DIR = path.join(OUT_DIR, '.trash');
 const LEGACY_TREE = path.join(OUT_DIR, 'tree.json');
+const MAX_BODY_BYTES = 150 * 1024 * 1024; // 参考图走 base64，留足空间
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -131,7 +138,6 @@ function bootstrapArchive() {
   }]);
   if (tree.length) console.log(`  已迁移 ${tree.length} 个历史节点到 projects/${pid}/`);
 }
-bootstrapArchive();
 
 function nextId(tree) {
   let max = 0;
@@ -148,11 +154,27 @@ function extFromFormat(fmt) {
   return '.png';
 }
 
+function extFromMime(mime) {
+  const m = String(mime || '').toLowerCase();
+  if (m.includes('jpeg') || m.includes('jpg')) return '.jpg';
+  if (m.includes('webp')) return '.webp';
+  if (m.includes('gif')) return '.gif';
+  return '.png';
+}
+
 // 把 base64（可带 data: 前缀）写成文件
 function saveBase64(b64, file) {
   const comma = b64.indexOf(',');
   const data = comma >= 0 ? b64.slice(comma + 1) : b64;
   fs.writeFileSync(file, Buffer.from(data, 'base64'));
+}
+
+function parseDataUrl(value) {
+  const m = /^data:([^;,]+)?(;base64)?,(.*)$/s.exec(String(value || ''));
+  if (!m) return null;
+  const mime = m[1] || 'image/png';
+  const data = m[2] ? m[3] : Buffer.from(decodeURIComponent(m[3]), 'utf8').toString('base64');
+  return { buffer: Buffer.from(data, 'base64'), mimeType: mime };
 }
 
 // 服务端抓取 URL 落盘（绕过浏览器 CORS，CDN 24h 链接也能持久化）
@@ -169,13 +191,40 @@ function downloadToFile(urlStr, file) {
   });
 }
 
-// ---- 读取 JSON 请求体 ----
-function readJsonBody(req) {
+async function downloadToBuffer(urlStr) {
+  let res;
+  try {
+    res = await fetch(urlStr, { method: 'GET' });
+  } catch (e) {
+    throw new Error('下载失败：' + e.message);
+  }
+  if (!res.ok) throw new Error('下载 HTTP ' + res.status);
+  const buffer = Buffer.from(await res.arrayBuffer());
+  const mimeType = (res.headers.get('content-type') || 'image/png').split(';')[0].trim();
+  return { buffer, mimeType };
+}
+
+// ---- 读取 JSON 请求体（带大小上限）----
+function readJsonBody(req, maxBytes = MAX_BODY_BYTES) {
   return new Promise((resolve, reject) => {
     const chunks = [];
-    req.on('data', (c) => chunks.push(c));
+    let size = 0;
+    let aborted = false;
+    req.on('data', (c) => {
+      if (aborted) return;
+      size += c.length;
+      if (size > maxBytes) {
+        aborted = true;
+        const err = new Error(`请求体超过上限（${Math.round(maxBytes / 1024 / 1024)}MB）`);
+        err.statusCode = 413;
+        reject(err);
+        return;
+      }
+      chunks.push(c);
+    });
     req.on('error', reject);
     req.on('end', () => {
+      if (aborted) return;
       try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); }
       catch (e) { reject(e); }
     });
@@ -188,10 +237,140 @@ function json(res, code, obj) {
   res.end(body);
 }
 
+/**
+ * 把前端传来的参考图描述解析成真实字节。
+ * 支持三种来源：归档节点 nodeId（服务端直接读盘，省掉一遍 base64 传输）、
+ * 上传/粘贴得到的 dataUrl、外部 http(s) 链接。
+ */
+async function resolveRef(pid, tree, ref) {
+  if (!ref || typeof ref !== 'object') throw new Error('参考图描述无效');
+  if (ref.nodeId) {
+    const node = tree.find((n) => n.id === ref.nodeId);
+    if (!node) throw new Error(`参考节点不存在：${ref.nodeId}`);
+    const file = path.join(projectDir(pid), path.basename(node.file || ''));
+    if (!fs.existsSync(file)) throw new Error(`参考节点图片缺失：${ref.nodeId}`);
+    const ext = path.extname(file).toLowerCase();
+    return {
+      buffer: fs.readFileSync(file),
+      mimeType: MIME[ext] || 'image/png',
+      source: { nodeId: ref.nodeId },
+    };
+  }
+  if (ref.dataUrl) {
+    const parsed = parseDataUrl(ref.dataUrl);
+    if (!parsed) throw new Error('参考图 data URL 无法解析');
+    return { ...parsed, source: { upload: true } };
+  }
+  if (ref.url) {
+    const u = new URL(ref.url);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('参考图链接只支持 http/https');
+    const got = await downloadToBuffer(ref.url);
+    return { ...got, source: { url: ref.url } };
+  }
+  throw new Error('参考图缺少 nodeId / dataUrl / url');
+}
+
+// ---- 生成：服务端统一发请求 + 直接归档 ----
+// POST /api/projects/<pid>/generate
+// body: { protocol, baseUrl, apiKey, model, prompt, refs, params, parentId }
+// 返回: { nodes, text, revisedPrompt, usage, elapsedMs }
+async function handleGenerate(req, res, pid) {
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch (e) {
+    return json(res, e.statusCode || 400, { error: { message: e.statusCode === 413 ? e.message : 'invalid json body' } });
+  }
+
+  const tree = readTreeOf(pid);
+  const refs = Array.isArray(body.refs) ? body.refs.slice(0, 14) : [];
+  let images;
+  try {
+    images = [];
+    for (const ref of refs) images.push(await resolveRef(pid, tree, ref));
+  } catch (e) {
+    return json(res, 400, { error: { message: `参考图读取失败：${e.message}` } });
+  }
+
+  const started = Date.now();
+  let result;
+  try {
+    result = await providers.generate({
+      protocol: body.protocol,
+      baseUrl: body.baseUrl,
+      apiKey: body.apiKey,
+      model: body.model,
+      prompt: body.prompt,
+      images,
+      params: body.params || {},
+      timeoutMs: body.timeoutMs,
+    });
+  } catch (e) {
+    const status = e.status && e.status >= 400 && e.status < 600 ? e.status : 502;
+    return json(res, status, {
+      error: {
+        message: e.message || '生成失败',
+        detail: e.detail || '',
+        upstream: e.upstream || null,
+      },
+    });
+  }
+
+  const elapsedMs = Date.now() - started;
+  const mode = images.length ? 'edit' : 'generate';
+  const parentId = body.parentId || images.find((i) => i.source?.nodeId)?.source.nodeId || null;
+  const refSources = images.map((i) => i.source);
+  const nodes = [];
+  const now = new Date().toISOString();
+
+  ensureDir(projectDir(pid));
+  for (const img of result.images) {
+    const id = nextId(tree);
+    const ext = extFromMime(img.mimeType);
+    const file = path.join(projectDir(pid), id + ext);
+    fs.writeFileSync(file, img.buffer);
+    const node = {
+      id,
+      parentId,
+      mode,
+      prompt: body.prompt || '',
+      params: body.params || {},
+      provider: body.provider || null,
+      protocol: body.protocol || null,
+      model: body.model || null,
+      refs: refSources,
+      text: result.text || '',
+      revisedPrompt: result.revisedPrompt || '',
+      usage: result.usage || null,
+      file: id + ext,
+      created: now,
+      elapsedMs,
+      title: body.title || (body.prompt ? String(body.prompt).slice(0, 24) : id),
+    };
+    tree.push(node);
+    nodes.push(node);
+  }
+  writeTreeOf(pid, tree);
+  touchProject(pid);
+
+  return json(res, 200, {
+    nodes,
+    text: result.text || '',
+    revisedPrompt: result.revisedPrompt || '',
+    usage: result.usage || null,
+    elapsedMs,
+    upstream: result.upstream || null,
+  });
+}
+
 // ---- 归档 API ----
-// 新版按项目隔离：/api/projects/<pid>/{tree,save,image/<nid>,node/<nid>}
+// 新版按项目隔离：/api/projects/<pid>/{tree,generate,save,image/<nid>,node/<nid>}
 // 旧版路径（/api/tree、/api/save、/api/image/<nid>、/api/node/<nid>）映射到第一个项目。
 async function handleApi(req, res, rawPath) {
+  if (rawPath === '/api/health' && req.method === 'GET') {
+    return json(res, 200, { ok: true, protocols: providers.PROTOCOLS, host: HOST });
+  }
+
   const legacy = /^\/api\/(tree|save|image\/[\w-]+(?:\.\w+)?|node\/[\w-]+)$/.exec(rawPath);
   if (legacy) {
     const first = readProjects()[0];
@@ -207,7 +386,7 @@ async function handleApi(req, res, rawPath) {
     if (req.method === 'POST') {
       let body;
       try { body = await readJsonBody(req); }
-      catch (e) { return json(res, 400, { error: 'invalid json body' }); }
+      catch (e) { return json(res, e.statusCode || 400, { error: 'invalid json body' }); }
       const name = String(body.name || '').trim();
       if (!name) return json(res, 400, { error: '项目名称不能为空' });
       if (name.length > 80) return json(res, 400, { error: '项目名称不能超过 80 个字符' });
@@ -234,7 +413,7 @@ async function handleApi(req, res, rawPath) {
     if (req.method === 'PATCH') {
       let body;
       try { body = await readJsonBody(req); }
-      catch (e) { return json(res, 400, { error: 'invalid json body' }); }
+      catch (e) { return json(res, e.statusCode || 400, { error: 'invalid json body' }); }
       if (body.name != null) {
         const name = String(body.name).trim();
         if (!name) return json(res, 400, { error: '项目名称不能为空' });
@@ -271,11 +450,16 @@ async function handleApi(req, res, rawPath) {
       return json(res, 200, { tree: readTreeOf(pid) });
     }
 
-    // POST /api/projects/:pid/save
+    // POST /api/projects/:pid/generate —— 统一生成入口
+    if (rest === '/generate' && req.method === 'POST') {
+      return handleGenerate(req, res, pid);
+    }
+
+    // POST /api/projects/:pid/save —— 旧版：前端拿到图后再归档
     if (rest === '/save' && req.method === 'POST') {
       let body;
       try { body = await readJsonBody(req); }
-      catch (e) { return json(res, 400, { error: 'invalid json body' }); }
+      catch (e) { return json(res, e.statusCode || 400, { error: 'invalid json body' }); }
 
       const tree = readTreeOf(pid);
       const id = nextId(tree);
@@ -301,6 +485,9 @@ async function handleApi(req, res, rawPath) {
         mode: body.mode || 'generate',
         prompt: body.prompt || '',
         params: body.params || {},
+        provider: body.provider || null,
+        protocol: body.protocol || null,
+        model: body.model || null,
         file: id + ext,
         created: new Date().toISOString(),
         elapsedMs: body.elapsedMs || null,
@@ -392,7 +579,7 @@ function serveOutput(res, rawPath) {
             `<figure style="margin:0"><a href="/output/projects/${escHtml(p.id)}/${encodeURIComponent(n.file)}" target="_blank">` +
             `<img src="/api/projects/${escHtml(p.id)}/image/${escHtml(n.id)}" alt="${escHtml(n.id)}" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;border:1px solid #26262f;display:block"></a>` +
             `<figcaption style="font:11px/1.5 ui-monospace,monospace;color:#a2a3b0;margin-top:6px">` +
-            `<b style="color:#cfe0ff">${escHtml(n.id)}</b> · ${n.mode === 'edit' ? '编辑' : '生成'} · ${escHtml((n.params && n.params.size) || 'auto')}<br>` +
+            `<b style="color:#cfe0ff">${escHtml(n.id)}</b> · ${n.mode === 'edit' ? '编辑' : '生成'} · ${escHtml((n.params && n.params.size) || n.model || 'auto')}<br>` +
             `<span style="color:#6d6e7e">${escHtml((n.prompt || '').slice(0, 40))}</span></figcaption></figure>`
         )
         .join('');
@@ -430,7 +617,7 @@ function serveFile(file, res) {
   });
 }
 
-// ---- 官方接口代理 ----
+// ---- 旧版官方接口代理（保留兼容：/v1/* → 商汤上游）----
 function proxyToUpstream(req, res) {
   const chunks = [];
   req.on('data', (c) => chunks.push(c));
@@ -464,44 +651,60 @@ function proxyToUpstream(req, res) {
 }
 
 // ---- 主服务 ----
-const server = http.createServer((req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,PATCH,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Authorization,Content-Type,Accept');
-  res.setHeader('Access-Control-Max-Age', '86400');
-  if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+function createServer() {
+  providers.setSelfPort(PORT);
+  bootstrapArchive();
+  return http.createServer((req, res) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,PATCH,OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization,Content-Type,Accept');
+    res.setHeader('Access-Control-Max-Age', '86400');
+    if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
 
-  const rawPath = decodeURIComponent(req.url.split('?')[0]);
+    const rawPath = decodeURIComponent(req.url.split('?')[0]);
 
-  if (rawPath === '/' || rawPath === '/index.html') return serveApp(res);
-  if (rawPath.startsWith('/v1/')) return proxyToUpstream(req, res);
-  if (rawPath.startsWith('/api/')) return handleApi(req, res, rawPath);
-  if (rawPath === '/output' || rawPath.startsWith('/output/')) return serveOutput(res, rawPath);
+    if (rawPath === '/' || rawPath === '/index.html') return serveApp(res);
+    if (rawPath.startsWith('/v1/')) return proxyToUpstream(req, res);
+    if (rawPath.startsWith('/api/')) {
+      return handleApi(req, res, rawPath).catch((e) => {
+        if (!res.headersSent) json(res, 500, { error: { message: 'internal error: ' + e.message } });
+        else res.end();
+      });
+    }
+    if (rawPath === '/output' || rawPath.startsWith('/output/')) return serveOutput(res, rawPath);
 
-  // 静态资源：优先 dist/ 构建产物，其次项目目录
-  for (const base of [DIST_DIR, ROOT]) {
-    const f = path.normalize(path.join(base, rawPath));
-    if (f.startsWith(base) && fs.existsSync(f) && fs.statSync(f).isFile()) return serveFile(f, res);
-  }
+    // 静态资源：优先 dist/ 构建产物，其次项目目录
+    for (const base of [DIST_DIR, ROOT]) {
+      const f = path.normalize(path.join(base, rawPath));
+      if (f.startsWith(base) && fs.existsSync(f) && fs.statSync(f).isFile()) return serveFile(f, res);
+    }
 
-  // SPA 回退
-  if (fs.existsSync(INDEX)) return serveFile(INDEX, res);
+    // SPA 回退
+    if (fs.existsSync(INDEX)) return serveFile(INDEX, res);
 
-  res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-  res.end('404 Not Found: ' + rawPath);
-});
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('404 Not Found: ' + rawPath);
+  });
+}
 
-server.listen(PORT, () => {
-  const addr = 'http://localhost:' + PORT + '/';
-  console.log('\n  SenseNova U1.5 Lite · 图像创作台 + 时间树归档');
-  console.log('  ----------------------------------------------');
-  console.log('  页面:     ' + addr);
-  console.log('  代理上游: https://' + UPSTREAM_HOST + '/v1');
-  console.log('  归档目录: ' + path.join(OUT_DIR, 'projects') + '  (' + readProjects().length + ' 个项目)');
-  console.log('  按 Ctrl+C 停止\n');
-  const cmd =
-    process.platform === 'win32' ? `start "" "${addr}"` :
-    process.platform === 'darwin' ? `open "${addr}"` :
-    `xdg-open "${addr}"`;
-  exec(cmd, () => {});
-});
+if (require.main === module) {
+  const server = createServer();
+  server.listen(PORT, HOST, () => {
+    const shown = HOST === '0.0.0.0' || HOST === '::' ? 'localhost' : HOST;
+    const addr = `http://${shown}:${PORT}/`;
+    console.log('\n  图像创作台 · 多模型生图 + 时间树归档');
+    console.log('  ----------------------------------------------');
+    console.log('  页面:     ' + addr);
+    console.log('  监听:     ' + HOST + ':' + PORT + (HOST === '127.0.0.1' ? '（仅本机）' : ''));
+    console.log('  协议:     ' + providers.PROTOCOLS.join(' / '));
+    console.log('  归档目录: ' + PROJECTS_DIR + '  (' + readProjects().length + ' 个项目)');
+    console.log('  按 Ctrl+C 停止\n');
+    const cmd =
+      process.platform === 'win32' ? `start "" "${addr}"` :
+      process.platform === 'darwin' ? `open "${addr}"` :
+      `xdg-open "${addr}"`;
+    exec(cmd, () => {});
+  });
+}
+
+module.exports = { createServer };
