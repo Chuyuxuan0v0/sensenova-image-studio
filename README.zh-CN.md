@@ -8,6 +8,8 @@
 
 ![演示：一次文生图分支出两条编辑](docs/demo.png)
 
+> 中英双语平台介绍：[docs/platform-intro.md](docs/platform-intro.md)
+
 ## 界面：画布优先
 
 整个视口就是画布，其余都是浮在它上面的：

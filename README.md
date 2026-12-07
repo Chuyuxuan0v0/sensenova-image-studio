@@ -8,6 +8,8 @@ A local studio that speaks to **SenseNova**, **Nano Banana (Gemini)**, **GPT Ima
 
 ![Demo: one prompt, then edits branching into two variants](docs/demo.png)
 
+> Bilingual platform introduction: [docs/platform-intro.md](docs/platform-intro.md)
+
 ## Interface: canvas first
 
 The viewport is the canvas; everything else floats on top of it. UI labels are currently in Chinese.
