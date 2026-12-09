@@ -1,15 +1,7 @@
 import { useMemo } from 'react';
 import { ArrowCounterClockwise, Key, Minus, Plus, X } from '@phosphor-icons/react';
 import { useStore } from '../store.js';
-import {
-  CHANNELS,
-  DEFAULT_PARAMS,
-  PARAM_SCHEMA,
-  PROTOCOL_INFO,
-  RATIOS,
-  channelById,
-  modelById,
-} from '../catalog.js';
+import { CHANNELS, DEFAULT_PARAMS, PARAM_SCHEMA, PROTOCOL_INFO, RATIOS, channelById, modelById } from '../catalog.js';
 
 function Segmented({ options, value, onChange }) {
   return (
@@ -103,11 +95,23 @@ function CountStepper({ value, max, onChange }) {
     'grid size-8 place-items-center rounded-full text-ink-2 transition-all duration-300 ease-[var(--ease-spring)] hover:bg-shell hover:text-ink active:scale-95 disabled:opacity-30';
   return (
     <div className="flex items-center gap-1.5 rounded-[14px] border border-hairline bg-surface-2 p-1">
-      <button type="button" aria-label="减少数量" disabled={n <= 1} onClick={() => onChange(Math.max(1, n - 1))} className={stepBtn}>
+      <button
+        type="button"
+        aria-label="减少数量"
+        disabled={n <= 1}
+        onClick={() => onChange(Math.max(1, n - 1))}
+        className={stepBtn}
+      >
         <Minus size={12} weight="light" />
       </button>
       <span className="min-w-[28px] text-center font-mono text-[15px] text-ink tnum">{n}</span>
-      <button type="button" aria-label="增加数量" disabled={n >= max} onClick={() => onChange(Math.min(max, n + 1))} className={stepBtn}>
+      <button
+        type="button"
+        aria-label="增加数量"
+        disabled={n >= max}
+        onClick={() => onChange(Math.min(max, n + 1))}
+        className={stepBtn}
+      >
         <Plus size={12} weight="light" />
       </button>
       <span className="ml-auto pr-2 text-[13.5px] text-ink-3">一次最多 {max} 张</span>
@@ -177,10 +181,7 @@ export default function ParamsDrawer() {
   const modelId = (channelConfigs[channel.id]?.customModel || '').trim() || modelByChannel[channel.id];
   const model = modelById(channel, modelId);
 
-  const ratios = useMemo(
-    () => RATIOS.filter((r) => !r.extended || model?.extendedRatios),
-    [model]
-  );
+  const ratios = useMemo(() => RATIOS.filter((r) => !r.extended || model?.extendedRatios), [model]);
 
   return (
     <aside

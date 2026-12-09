@@ -69,13 +69,40 @@ function ImageNode({ data, selected }) {
             </span>
 
             <span className="pointer-events-auto flex gap-1 opacity-0 transition-opacity duration-300 group-hover:opacity-100">
-              <button type="button" className={iconBtn} title="基于此编辑" aria-label="基于此编辑" onClick={(e) => { e.stopPropagation(); onBranch(node); }}>
+              <button
+                type="button"
+                className={iconBtn}
+                title="基于此编辑"
+                aria-label="基于此编辑"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onBranch(node);
+                }}
+              >
                 <PaintBrush size={13} weight="light" />
               </button>
-              <button type="button" className={iconBtn} title="下载" aria-label="下载" onClick={(e) => { e.stopPropagation(); onDownload(node); }}>
+              <button
+                type="button"
+                className={iconBtn}
+                title="下载"
+                aria-label="下载"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDownload(node);
+                }}
+              >
                 <DownloadSimple size={13} weight="light" />
               </button>
-              <button type="button" className={iconBtn} title="从树中移除" aria-label="从树中移除" onClick={(e) => { e.stopPropagation(); onDelete(node); }}>
+              <button
+                type="button"
+                className={iconBtn}
+                title="从树中移除"
+                aria-label="从树中移除"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDelete(node);
+                }}
+              >
                 <Trash size={13} weight="light" />
               </button>
             </span>
@@ -83,9 +110,7 @@ function ImageNode({ data, selected }) {
 
           {/* 底部：prompt 两行 */}
           <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-3 pb-2.5 pt-8">
-            <p className="line-clamp-2 text-[13.5px] leading-[14px] text-white/85">
-              {node.prompt || '无 prompt'}
-            </p>
+            <p className="line-clamp-2 text-[13.5px] leading-[14px] text-white/85">{node.prompt || '无 prompt'}</p>
           </div>
         </div>
 

@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import 'tailwindcss';
 
 /* ------------------------------------------------------------------
    设计系统：暗房（darkroom）
@@ -30,10 +30,11 @@
 
   /* Lexend：字腔大、字距松，为长时间阅读设计；中文用同源的 Noto Sans SC，
      两者 x 高度接近，混排不会一边大一边小。等宽用 JetBrains Mono，数字与 ID 更清楚。 */
-  --font-sans: "Lexend Variable", "Noto Sans SC Variable", "MiSans", "Microsoft YaHei UI",
-    "PingFang SC", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono Variable", ui-monospace, "SFMono-Regular", Menlo, Consolas,
-    "Noto Sans SC Variable", monospace;
+  --font-sans:
+    'Lexend Variable', 'Noto Sans SC Variable', 'MiSans', 'Microsoft YaHei UI', 'PingFang SC', ui-sans-serif, system-ui,
+    sans-serif;
+  --font-mono:
+    'JetBrains Mono Variable', ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Noto Sans SC Variable', monospace;
 
   --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
   --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
@@ -41,7 +42,7 @@
 
 /* ---- 深色（默认） ---- */
 :root,
-[data-theme="dark"] {
+[data-theme='dark'] {
   color-scheme: dark;
   --c-canvas: #070709;
   --c-surface: #0e0e11;
@@ -66,7 +67,8 @@
   --shadow-float: 0 18px 44px -18px rgba(0, 0, 0, 0.75);
   --shadow-node: 0 20px 40px -22px rgba(0, 0, 0, 0.85);
   --shadow-node-hover: 0 28px 60px -24px rgba(0, 0, 0, 0.95);
-  --glow: radial-gradient(900px 620px at 78% -12%, rgba(255, 90, 54, 0.09), transparent 62%),
+  --glow:
+    radial-gradient(900px 620px at 78% -12%, rgba(255, 90, 54, 0.09), transparent 62%),
     radial-gradient(760px 560px at 6% 108%, rgba(120, 140, 255, 0.055), transparent 60%);
   --grid-dot: rgba(255, 255, 255, 0.085);
   --edge: rgba(255, 255, 255, 0.16);
@@ -74,7 +76,7 @@
 }
 
 /* ---- 浅色 ---- */
-[data-theme="light"] {
+[data-theme='light'] {
   color-scheme: light;
   --c-canvas: #f5f3ef;
   --c-surface: #ffffff;
@@ -99,7 +101,8 @@
   --shadow-float: 0 16px 40px -20px rgba(30, 24, 16, 0.3);
   --shadow-node: 0 18px 36px -24px rgba(30, 24, 16, 0.38);
   --shadow-node-hover: 0 26px 56px -26px rgba(30, 24, 16, 0.5);
-  --glow: radial-gradient(900px 620px at 80% -14%, rgba(226, 67, 28, 0.07), transparent 60%),
+  --glow:
+    radial-gradient(900px 620px at 80% -14%, rgba(226, 67, 28, 0.07), transparent 60%),
     radial-gradient(760px 560px at 4% 110%, rgba(90, 110, 220, 0.05), transparent 60%);
   --grid-dot: rgba(20, 18, 14, 0.13);
   --edge: rgba(20, 18, 14, 0.2);
@@ -124,7 +127,7 @@ body {
 
 /* 画布底光：固定层，不参与滚动重绘 */
 body::before {
-  content: "";
+  content: '';
   position: fixed;
   inset: 0;
   z-index: 0;
@@ -134,7 +137,7 @@ body::before {
 
 /* 极淡胶片颗粒：固定层，给纯色平面一点物理质感 */
 body::after {
-  content: "";
+  content: '';
   position: fixed;
   inset: 0;
   z-index: 1;
@@ -220,8 +223,11 @@ body::after {
     border: 1px solid var(--c-hairline);
     background: transparent;
     color: var(--c-ink-2);
-    transition: transform 0.4s var(--ease-spring), background-color 0.3s var(--ease-spring),
-      border-color 0.3s var(--ease-spring), color 0.3s var(--ease-spring);
+    transition:
+      transform 0.4s var(--ease-spring),
+      background-color 0.3s var(--ease-spring),
+      border-color 0.3s var(--ease-spring),
+      color 0.3s var(--ease-spring);
   }
   .pill:hover {
     border-color: var(--c-hairline-2);
@@ -241,7 +247,9 @@ body::after {
     background: var(--c-accent);
     color: #fff;
     font-weight: 600;
-    transition: transform 0.4s var(--ease-spring), filter 0.3s var(--ease-spring);
+    transition:
+      transform 0.4s var(--ease-spring),
+      filter 0.3s var(--ease-spring);
   }
   .btn-primary:hover {
     filter: brightness(1.07);
@@ -258,7 +266,9 @@ body::after {
     place-items: center;
     border-radius: 999px;
     background: rgba(255, 255, 255, 0.18);
-    transition: transform 0.5s var(--ease-spring), background-color 0.3s var(--ease-spring);
+    transition:
+      transform 0.5s var(--ease-spring),
+      background-color 0.3s var(--ease-spring);
   }
   .btn-primary:hover .btn-icon {
     transform: translate(2px, -1px) scale(1.06);
@@ -272,7 +282,9 @@ body::after {
     border: 1px solid var(--c-hairline);
     background: var(--c-surface-2);
     color: var(--c-ink);
-    transition: border-color 0.3s var(--ease-spring), background-color 0.3s var(--ease-spring);
+    transition:
+      border-color 0.3s var(--ease-spring),
+      background-color 0.3s var(--ease-spring);
   }
   .field::placeholder {
     color: var(--c-ink-3);
@@ -299,7 +311,9 @@ body::after {
 
   /* 侧栏滑入 */
   .sheet {
-    transition: transform 0.55s var(--ease-spring), opacity 0.4s var(--ease-spring);
+    transition:
+      transform 0.55s var(--ease-spring),
+      opacity 0.4s var(--ease-spring);
   }
   .sheet-in {
     transform: translateX(0);
@@ -336,7 +350,7 @@ body::after {
   }
 }
 .shimmer::after {
-  content: "";
+  content: '';
   position: absolute;
   inset: 0;
   background: linear-gradient(100deg, transparent 20%, var(--c-hairline) 50%, transparent 80%);

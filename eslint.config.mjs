@@ -26,10 +26,7 @@ export default [
     },
     rules: {
       // 容忍 _ 前缀占位与未使用的 catch 形参，避免为 lint 而改语义
-      'no-unused-vars': [
-        'error',
-        { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrors: 'none' },
-      ],
+      'no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrors: 'none' }],
     },
   },
 

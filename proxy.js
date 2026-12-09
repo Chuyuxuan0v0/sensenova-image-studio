@@ -27,7 +27,10 @@ const server = http.createServer((req, res) => {
   // 读取请求体
   const chunks = [];
   req.on('data', (c) => chunks.push(c));
-  req.on('error', () => { res.writeHead(400); res.end('bad request'); });
+  req.on('error', () => {
+    res.writeHead(400);
+    res.end('bad request');
+  });
 
   req.on('end', () => {
     const body = Buffer.concat(chunks);
@@ -55,7 +58,7 @@ const server = http.createServer((req, res) => {
         respHeaders['access-control-allow-origin'] = '*';
         res.writeHead(proxyRes.statusCode || 502, respHeaders);
         proxyRes.pipe(res);
-      }
+      },
     );
 
     proxyReq.on('error', (e) => {

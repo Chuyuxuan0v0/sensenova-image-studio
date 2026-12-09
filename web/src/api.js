@@ -18,7 +18,10 @@ async function jsonOrThrow(res) {
   const { json, text } = await readJson(res);
   if (!res.ok) {
     const err = new Error(
-      json?.error?.message || (typeof json?.error === 'string' ? json.error : null) || json?.message || `HTTP ${res.status}`
+      json?.error?.message ||
+        (typeof json?.error === 'string' ? json.error : null) ||
+        json?.message ||
+        `HTTP ${res.status}`,
     );
     err.status = res.status;
     err.detail = json?.error?.detail || '';

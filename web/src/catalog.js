@@ -39,11 +39,26 @@ const GPT_IMAGE_MODELS = [
 ];
 
 const NANO_BANANA_MODELS = [
-  { id: 'gemini-nano-banana-2.1', name: 'Nano Banana 2.1', desc: '主力：1K/2K/4K，最多 14 张参考图', extendedRatios: true },
+  {
+    id: 'gemini-nano-banana-2.1',
+    name: 'Nano Banana 2.1',
+    desc: '主力：1K/2K/4K，最多 14 张参考图',
+    extendedRatios: true,
+  },
   { id: 'gemini-3.1-flash-image', name: 'Nano Banana 2', desc: '上一代高效主力，额外支持 0.5K', extendedRatios: true },
-  { id: 'gemini-3.1-flash-lite-image', name: 'Nano Banana 2 Lite', desc: '最快最便宜，不适合多参考图', extendedRatios: true },
+  {
+    id: 'gemini-3.1-flash-lite-image',
+    name: 'Nano Banana 2 Lite',
+    desc: '最快最便宜，不适合多参考图',
+    extendedRatios: true,
+  },
   { id: 'gemini-3-pro-image', name: 'Nano Banana Pro', desc: '复杂指令、品牌一致性与文字渲染', extendedRatios: false },
-  { id: 'gemini-2.5-flash-image', name: 'Nano Banana（2.5）', desc: '最初的版本，建议迁移到 2.1', extendedRatios: false },
+  {
+    id: 'gemini-2.5-flash-image',
+    name: 'Nano Banana（2.5）',
+    desc: '最初的版本，建议迁移到 2.1',
+    extendedRatios: false,
+  },
 ];
 
 export const CHANNELS = [

@@ -23,23 +23,23 @@ const systemTheme = () =>
 
 /** 旧版本把配置存在 sn.* 下，这里搬到新的渠道结构，避免老用户丢 Key */
 function migrateLegacy() {
-  const legacyKey = read('sn.apiKey', '') || (() => {
-    try {
-      const raw = localStorage.getItem('sn.apiKey');
-      return raw ? JSON.parse(raw) : '';
-    } catch {
-      return '';
-    }
-  })();
+  const legacyKey =
+    read('sn.apiKey', '') ||
+    (() => {
+      try {
+        const raw = localStorage.getItem('sn.apiKey');
+        return raw ? JSON.parse(raw) : '';
+      } catch {
+        return '';
+      }
+    })();
   if (!legacyKey) return null;
   return { apiKey: legacyKey };
 }
 
 const legacy = migrateLegacy();
 
-const defaultModelByChannel = Object.fromEntries(
-  CHANNELS.map((c) => [c.id, c.models[0]?.id || ''])
-);
+const defaultModelByChannel = Object.fromEntries(CHANNELS.map((c) => [c.id, c.models[0]?.id || '']));
 
 const initialConfigs = read('channelConfigs', {});
 if (legacy?.apiKey && !initialConfigs.sensenova?.apiKey) {
@@ -256,14 +256,30 @@ export const useStore = create((set, get) => ({
         return { toast: `节点 ${node.id} 已在参考图里` };
       }
       return {
-        refs: [...s.refs, { id: `ref-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, kind: 'node', nodeId: node.id, thumb: src }],
+        refs: [
+          ...s.refs,
+          {
+            id: `ref-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            kind: 'node',
+            nodeId: node.id,
+            thumb: src,
+          },
+        ],
       };
     });
   },
   addRefFromUrl: (url) => {
     if (!url.trim()) return;
     set((s) => ({
-      refs: [...s.refs, { id: `ref-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, kind: 'url', url: url.trim(), thumb: url.trim() }],
+      refs: [
+        ...s.refs,
+        {
+          id: `ref-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          kind: 'url',
+          url: url.trim(),
+          thumb: url.trim(),
+        },
+      ],
     }));
   },
   addRefFromFiles: (fileList) => {
@@ -274,7 +290,13 @@ export const useStore = create((set, get) => ({
         set((s) => ({
           refs: [
             ...s.refs,
-            { id: `ref-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, kind: 'upload', dataUrl: reader.result, thumb: reader.result, name: file.name },
+            {
+              id: `ref-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              kind: 'upload',
+              dataUrl: reader.result,
+              thumb: reader.result,
+              name: file.name,
+            },
           ],
         }));
       };
@@ -357,7 +379,7 @@ export const useStore = create((set, get) => ({
     const protocol = channel.protocol;
     const params = sanitizeParams(protocol, { ...DEFAULT_PARAMS[protocol], ...(s.params[protocol] || {}) });
     const refsPayload = s.refs.map((r) =>
-      r.kind === 'node' ? { nodeId: r.nodeId } : r.kind === 'upload' ? { dataUrl: r.dataUrl } : { url: r.url }
+      r.kind === 'node' ? { nodeId: r.nodeId } : r.kind === 'upload' ? { dataUrl: r.dataUrl } : { url: r.url },
     );
     const parentId = s.refs.find((r) => r.kind === 'node')?.nodeId || null;
     const tempId = `pending-${Date.now()}`;

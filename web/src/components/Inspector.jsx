@@ -1,14 +1,5 @@
 import { useMemo } from 'react';
-import {
-  ArrowSquareOut,
-  Columns,
-  Copy,
-  DownloadSimple,
-  PaintBrush,
-  Sparkle,
-  Trash,
-  X,
-} from '@phosphor-icons/react';
+import { ArrowSquareOut, Columns, Copy, DownloadSimple, PaintBrush, Sparkle, Trash, X } from '@phosphor-icons/react';
 import { useStore } from '../store.js';
 import { nodeImage } from '../api.js';
 import { describeParams } from '../catalog.js';
@@ -233,7 +224,11 @@ export default function Inspector() {
               <Action icon={PaintBrush} label="基于此编辑" primary onClick={() => branchFrom(node)} />
               <Action icon={Sparkle} label="复用参数" onClick={() => reuse(node)} />
               <Action icon={DownloadSimple} label="下载" onClick={download} />
-              <Action icon={Copy} label="复制地址" onClick={() => copy(new URL(src, location.origin).href, '图片地址已复制')} />
+              <Action
+                icon={Copy}
+                label="复制地址"
+                onClick={() => copy(new URL(src, location.origin).href, '图片地址已复制')}
+              />
               <Action icon={ArrowSquareOut} label="打开" href={src} />
               <Action
                 icon={Trash}
@@ -245,7 +240,8 @@ export default function Inspector() {
               />
             </div>
             <p className="text-[13.5px] leading-relaxed text-ink-3">
-              已归档到 <span className="font-mono">output/projects/{projectId}/</span>，图片由本机服务提供，不随 CDN 链接过期。
+              已归档到 <span className="font-mono">output/projects/{projectId}/</span>，图片由本机服务提供，不随 CDN
+              链接过期。
             </p>
           </footer>
         </div>

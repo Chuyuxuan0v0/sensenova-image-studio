@@ -18,13 +18,18 @@ const { ProviderError } = providers;
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
-  'base64'
+  'base64',
 );
 const PNG_B64 = PNG.toString('base64');
 // 只用魔数就能判型，所以这里造的是「头部正确」的最小样本
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xdb]), Buffer.alloc(16)]);
 const JPEG_B64 = JPEG.toString('base64');
-const WEBP = Buffer.concat([Buffer.from('RIFF', 'latin1'), Buffer.alloc(4), Buffer.from('WEBPVP8 ', 'latin1'), Buffer.alloc(16)]);
+const WEBP = Buffer.concat([
+  Buffer.from('RIFF', 'latin1'),
+  Buffer.alloc(4),
+  Buffer.from('WEBPVP8 ', 'latin1'),
+  Buffer.alloc(16),
+]);
 const WEBP_B64 = WEBP.toString('base64');
 
 /** 假上游：按路径返回各家响应，并把请求记下来 */
@@ -42,10 +47,17 @@ function startUpstream(handler) {
         raw,
         json: null,
       };
-      try { entry.json = JSON.parse(raw.toString('utf8')); } catch { /* multipart 等非 JSON */ }
+      try {
+        entry.json = JSON.parse(raw.toString('utf8'));
+      } catch {
+        /* multipart 等非 JSON */
+      }
       requests.push(entry);
       const out = await handler(entry, requests.length);
-      if (out === undefined) { res.writeHead(404); return res.end('no route'); }
+      if (out === undefined) {
+        res.writeHead(404);
+        return res.end('no route');
+      }
       res.writeHead(out.status || 200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(out.body));
     });
@@ -81,7 +93,9 @@ test('sensenova 文生图：路径、鉴权、参数与 b64 解析', async () =>
     assert.equal(req.json.size, '2048x2048');
     assert.equal(req.json.watermark, false);
     assert.equal(req.json.output_format, 'png');
-  } finally { up.server.close(); }
+  } finally {
+    up.server.close();
+  }
 });
 
 test('sensenova 图片编辑：走 /images/edits 且参考图转成 data URL', async () => {
@@ -100,7 +114,9 @@ test('sensenova 图片编辑：走 /images/edits 且参考图转成 data URL', a
     assert.equal(req.url, '/v1/images/edits');
     assert.match(req.json.images[0].image_url, /^data:image\/jpeg;base64,/);
     assert.equal(req.json.output_format, 'jpeg', '编辑接口同样要带 output_format（真实上游已验证）');
-  } finally { up.server.close(); }
+  } finally {
+    up.server.close();
+  }
 });
 
 test('响应不带 mime_type 时按字节判型：b64 的 JPEG 不能被当成 PNG 落盘', async () => {
@@ -115,7 +131,9 @@ test('响应不带 mime_type 时按字节判型：b64 的 JPEG 不能被当成 P
       params: { output_format: 'jpeg' },
     });
     assert.equal(out.images[0].mimeType, 'image/jpeg');
-  } finally { up.server.close(); }
+  } finally {
+    up.server.close();
+  }
 });
 
 test('sensenova 旧版 Base URL（本服务端口的代理）不再绕回自己，本机其它端口的中转照常用', () => {
@@ -139,7 +157,14 @@ test('openai-images 文生图：JSON 请求体与字段映射', async () => {
       apiKey: 'sk-openai',
       model: 'gpt-image-2.5-sunburst',
       prompt: 'a dog',
-      params: { size: '1536x1024', quality: 'high', output_format: 'webp', n: 2, background: 'transparent', output_compression: 80 },
+      params: {
+        size: '1536x1024',
+        quality: 'high',
+        output_format: 'webp',
+        n: 2,
+        background: 'transparent',
+        output_compression: 80,
+      },
     });
     assert.equal(out.images.length, 1);
     assert.deepEqual(out.usage, { total_tokens: 42 });
@@ -156,7 +181,9 @@ test('openai-images 文生图：JSON 请求体与字段映射', async () => {
       background: 'transparent',
       output_compression: 80,
     });
-  } finally { up.server.close(); }
+  } finally {
+    up.server.close();
+  }
 });
 
 test('openai-images 编辑：先发 JSON（images[].image_url）', async () => {
@@ -177,7 +204,9 @@ test('openai-images 编辑：先发 JSON（images[].image_url）', async () => {
     assert.equal(req.json.images.length, 2);
     assert.match(req.json.images[0].image_url, /^data:image\/png;base64,/);
     assert.match(req.json.images[1].image_url, /^data:image\/webp;base64,/);
-  } finally { up.server.close(); }
+  } finally {
+    up.server.close();
+  }
 });
 
 test('openai-images 编辑：JSON 被拒时用 multipart image[] 兜底', async () => {
@@ -204,7 +233,9 @@ test('openai-images 编辑：JSON 被拒时用 multipart image[] 兜底', async 
     assert.match(second.raw.toString('latin1'), /name="image\[\]"/);
     assert.match(second.raw.toString('latin1'), /name="model"/);
     assert.match(second.raw.toString('latin1'), /name="prompt"/);
-  } finally { up.server.close(); }
+  } finally {
+    up.server.close();
+  }
 });
 
 test('openai-images 编辑：鉴权失败不重试，直接抛错', async () => {
@@ -224,10 +255,12 @@ test('openai-images 编辑：鉴权失败不重试，直接抛错', async () => 
         assert.equal(err.status, 401);
         assert.match(err.message, /Incorrect API key/);
         return true;
-      }
+      },
     );
     assert.equal(up.requests.length, 1);
-  } finally { up.server.close(); }
+  } finally {
+    up.server.close();
+  }
 });
 
 // ------------------------------------------------------------ OpenAI 兼容 chat
@@ -235,7 +268,14 @@ test('openai-images 编辑：鉴权失败不重试，直接抛错', async () => 
 test('openai-chat：message.images 里的 data URL 能解析', async () => {
   const up = await startUpstream(() => ({
     body: {
-      choices: [{ message: { content: '好的', images: [{ type: 'image_url', image_url: { url: `data:image/png;base64,${PNG_B64}` } }] } }],
+      choices: [
+        {
+          message: {
+            content: '好的',
+            images: [{ type: 'image_url', image_url: { url: `data:image/png;base64,${PNG_B64}` } }],
+          },
+        },
+      ],
     },
   }));
   try {
@@ -255,12 +295,25 @@ test('openai-chat：message.images 里的 data URL 能解析', async () => {
     assert.equal(req.json.messages[0].content[0].type, 'text');
     assert.equal(req.json.messages[0].content[1].type, 'image_url');
     assert.match(req.json.messages[0].content[1].image_url.url, /^data:image\/png;base64,/);
-  } finally { up.server.close(); }
+  } finally {
+    up.server.close();
+  }
 });
 
 test('openai-chat：content 数组里的图片块也能解析', async () => {
   const up = await startUpstream(() => ({
-    body: { choices: [{ message: { content: [{ type: 'text', text: 'done' }, { type: 'image_url', image_url: { url: `data:image/webp;base64,${WEBP_B64}` } }] } }] },
+    body: {
+      choices: [
+        {
+          message: {
+            content: [
+              { type: 'text', text: 'done' },
+              { type: 'image_url', image_url: { url: `data:image/webp;base64,${WEBP_B64}` } },
+            ],
+          },
+        },
+      ],
+    },
   }));
   try {
     const out = await providers.generate({
@@ -272,7 +325,9 @@ test('openai-chat：content 数组里的图片块也能解析', async () => {
     });
     assert.equal(out.images[0].mimeType, 'image/webp');
     assert.equal(out.text, 'done');
-  } finally { up.server.close(); }
+  } finally {
+    up.server.close();
+  }
 });
 
 // ------------------------------------------------------------ Gemini
@@ -284,7 +339,13 @@ test('gemini-interactions：请求头、input 结构与 steps 解析', async () 
       status: 'completed',
       steps: [
         { type: 'thought', summary: [{ type: 'text', text: 'thinking' }] },
-        { type: 'model_output', content: [{ type: 'text', text: 'Here you go' }, { type: 'image', mime_type: 'image/png', data: PNG_B64 }] },
+        {
+          type: 'model_output',
+          content: [
+            { type: 'text', text: 'Here you go' },
+            { type: 'image', mime_type: 'image/png', data: PNG_B64 },
+          ],
+        },
       ],
       usage: { total_tokens: 1290 },
     },
@@ -309,9 +370,16 @@ test('gemini-interactions：请求头、input 结构与 steps 解析', async () 
     assert.equal(req.json.model, 'gemini-nano-banana-2.1');
     assert.deepEqual(req.json.input[0], { type: 'text', text: 'a nano banana dish' });
     assert.deepEqual(req.json.input[1], { type: 'image', mime_type: 'image/jpeg', data: PNG_B64 });
-    assert.deepEqual(req.json.response_format, { type: 'image', aspect_ratio: '16:9', image_size: '2K', mime_type: 'image/jpeg' });
+    assert.deepEqual(req.json.response_format, {
+      type: 'image',
+      aspect_ratio: '16:9',
+      image_size: '2K',
+      mime_type: 'image/jpeg',
+    });
     assert.equal(req.json.store, false);
-  } finally { up.server.close(); }
+  } finally {
+    up.server.close();
+  }
 });
 
 test('gemini-interactions：n>1 时并发发多次单张请求', async () => {
@@ -329,7 +397,9 @@ test('gemini-interactions：n>1 时并发发多次单张请求', async () => {
     });
     assert.equal(out.images.length, 3);
     assert.equal(up.requests.length, 3);
-  } finally { up.server.close(); }
+  } finally {
+    up.server.close();
+  }
 });
 
 test('gemini-generatecontent：URL、contents/generationConfig 与 inlineData 解析', async () => {
@@ -358,29 +428,45 @@ test('gemini-generatecontent：URL、contents/generationConfig 与 inlineData �
     assert.deepEqual(req.json.generationConfig.responseModalities, ['TEXT', 'IMAGE']);
     assert.deepEqual(req.json.generationConfig.imageConfig, { aspectRatio: '4:5', imageSize: '4K' });
     assert.deepEqual(req.json.contents[0].parts[1], { inlineData: { mimeType: 'image/png', data: PNG_B64 } });
-  } finally { up.server.close(); }
+  } finally {
+    up.server.close();
+  }
 });
 
 test('gemini-generatecontent：安全拦截给出可读错误', async () => {
   const up = await startUpstream(() => ({ body: { promptFeedback: { blockReason: 'SAFETY' }, candidates: [] } }));
   try {
     await assert.rejects(
-      providers.generate({ protocol: 'gemini-generatecontent', baseUrl: up.base, apiKey: 'k', model: 'm', prompt: 'p' }),
-      /安全策略拦截/
+      providers.generate({
+        protocol: 'gemini-generatecontent',
+        baseUrl: up.base,
+        apiKey: 'k',
+        model: 'm',
+        prompt: 'p',
+      }),
+      /安全策略拦截/,
     );
-  } finally { up.server.close(); }
+  } finally {
+    up.server.close();
+  }
 });
 
 // ------------------------------------------------------------ 参数校验
 
 test('入口校验：缺 Key / 缺模型 / 协议未知 / 参考图过多', async () => {
-  await assert.rejects(providers.generate({ protocol: 'openai-images', apiKey: '', model: 'm', prompt: 'p' }), /API Key/);
-  await assert.rejects(providers.generate({ protocol: 'openai-images', apiKey: 'k', model: '', prompt: 'p' }), /模型 ID/);
+  await assert.rejects(
+    providers.generate({ protocol: 'openai-images', apiKey: '', model: 'm', prompt: 'p' }),
+    /API Key/,
+  );
+  await assert.rejects(
+    providers.generate({ protocol: 'openai-images', apiKey: 'k', model: '', prompt: 'p' }),
+    /模型 ID/,
+  );
   await assert.rejects(providers.generate({ protocol: 'nope', apiKey: 'k', model: 'm', prompt: 'p' }), /不支持的协议/);
   const many = Array.from({ length: 15 }, () => image());
   await assert.rejects(
     providers.generate({ protocol: 'openai-images', apiKey: 'k', model: 'm', prompt: 'p', images: many }),
-    /最多 14 张/
+    /最多 14 张/,
   );
 });
 
@@ -408,7 +494,11 @@ test('端到端：/api/projects/<pid>/generate 生成并归档，参考图按 no
   const base = `http://127.0.0.1:${server.address().port}`;
 
   const post = async (p, body) => {
-    const res = await fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const res = await fetch(base + p, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
     return { status: res.status, json: await res.json() };
   };
 

@@ -71,8 +71,11 @@ const projectDir = (pid) => path.join(PROJECTS_DIR, pid);
 const projectTreeFile = (pid) => path.join(projectDir(pid), 'tree.json');
 
 function readTreeOf(pid) {
-  try { return JSON.parse(fs.readFileSync(projectTreeFile(pid), 'utf8')) || []; }
-  catch (e) { return []; }
+  try {
+    return JSON.parse(fs.readFileSync(projectTreeFile(pid), 'utf8')) || [];
+  } catch (e) {
+    return [];
+  }
 }
 function writeTreeOf(pid, tree) {
   ensureDir(projectDir(pid));
@@ -117,25 +120,39 @@ function bootstrapArchive() {
   // 旧版图片按扩展名搬到项目目录，避免文件名与新节点冲突
   const images = fs.readdirSync(OUT_DIR).filter((f) => /\.(png|jpe?g|webp)$/i.test(f));
   for (const f of images) {
-    try { fs.renameSync(path.join(OUT_DIR, f), path.join(projectDir(pid), f)); } catch (e) { /* keep going */ }
+    try {
+      fs.renameSync(path.join(OUT_DIR, f), path.join(projectDir(pid), f));
+    } catch (e) {
+      /* keep going */
+    }
   }
 
   let tree = [];
   if (fs.existsSync(LEGACY_TREE)) {
-    try { tree = JSON.parse(fs.readFileSync(LEGACY_TREE, 'utf8')) || []; } catch (e) { tree = []; }
+    try {
+      tree = JSON.parse(fs.readFileSync(LEGACY_TREE, 'utf8')) || [];
+    } catch (e) {
+      tree = [];
+    }
     fs.writeFileSync(projectTreeFile(pid), JSON.stringify(tree, null, 2), 'utf8');
-    try { fs.renameSync(LEGACY_TREE, path.join(projectDir(pid), 'tree.legacy.json')); } catch (e) { /* keep going */ }
+    try {
+      fs.renameSync(LEGACY_TREE, path.join(projectDir(pid), 'tree.legacy.json'));
+    } catch (e) {
+      /* keep going */
+    }
   } else {
     fs.writeFileSync(projectTreeFile(pid), '[]', 'utf8');
   }
 
-  writeProjects([{
-    id: pid,
-    name: '默认项目',
-    note: tree.length ? '旧版归档迁移而来' : '',
-    createdAt: now,
-    updatedAt: now,
-  }]);
+  writeProjects([
+    {
+      id: pid,
+      name: '默认项目',
+      note: tree.length ? '旧版归档迁移而来' : '',
+      createdAt: now,
+      updatedAt: now,
+    },
+  ]);
   if (tree.length) console.log(`  已迁移 ${tree.length} 个历史节点到 projects/${pid}/`);
 }
 
@@ -181,7 +198,10 @@ function parseDataUrl(value) {
 function downloadToFile(urlStr, file) {
   return new Promise((resolve, reject) => {
     const req = https.get(urlStr, (res) => {
-      if (res.statusCode !== 200) { reject(new Error('download HTTP ' + res.statusCode)); return; }
+      if (res.statusCode !== 200) {
+        reject(new Error('download HTTP ' + res.statusCode));
+        return;
+      }
       const ws = fs.createWriteStream(file);
       res.pipe(ws);
       ws.on('finish', () => ws.close(() => resolve()));
@@ -225,8 +245,11 @@ function readJsonBody(req, maxBytes = MAX_BODY_BYTES) {
     req.on('error', reject);
     req.on('end', () => {
       if (aborted) return;
-      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); }
-      catch (e) { reject(e); }
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'));
+      } catch (e) {
+        reject(e);
+      }
     });
   });
 }
@@ -279,7 +302,9 @@ async function handleGenerate(req, res, pid) {
   try {
     body = await readJsonBody(req);
   } catch (e) {
-    return json(res, e.statusCode || 400, { error: { message: e.statusCode === 413 ? e.message : 'invalid json body' } });
+    return json(res, e.statusCode || 400, {
+      error: { message: e.statusCode === 413 ? e.message : 'invalid json body' },
+    });
   }
 
   const tree = readTreeOf(pid);
@@ -385,12 +410,17 @@ async function handleApi(req, res, rawPath) {
     }
     if (req.method === 'POST') {
       let body;
-      try { body = await readJsonBody(req); }
-      catch (e) { return json(res, e.statusCode || 400, { error: 'invalid json body' }); }
+      try {
+        body = await readJsonBody(req);
+      } catch (e) {
+        return json(res, e.statusCode || 400, { error: 'invalid json body' });
+      }
       const name = String(body.name || '').trim();
       if (!name) return json(res, 400, { error: '项目名称不能为空' });
       if (name.length > 80) return json(res, 400, { error: '项目名称不能超过 80 个字符' });
-      const note = String(body.note || '').trim().slice(0, 500);
+      const note = String(body.note || '')
+        .trim()
+        .slice(0, 500);
       const list = readProjects();
       const now = new Date().toISOString();
       const project = { id: nextProjectId(list), name, note, createdAt: now, updatedAt: now };
@@ -412,8 +442,11 @@ async function handleApi(req, res, rawPath) {
 
     if (req.method === 'PATCH') {
       let body;
-      try { body = await readJsonBody(req); }
-      catch (e) { return json(res, e.statusCode || 400, { error: 'invalid json body' }); }
+      try {
+        body = await readJsonBody(req);
+      } catch (e) {
+        return json(res, e.statusCode || 400, { error: 'invalid json body' });
+      }
       if (body.name != null) {
         const name = String(body.name).trim();
         if (!name) return json(res, 400, { error: '项目名称不能为空' });
@@ -430,8 +463,11 @@ async function handleApi(req, res, rawPath) {
       if (list.length <= 1) return json(res, 400, { error: '至少保留一个项目' });
       ensureDir(TRASH_DIR);
       const dest = path.join(TRASH_DIR, `${pid}-${Date.now()}`);
-      try { fs.renameSync(projectDir(pid), dest); }
-      catch (e) { return json(res, 500, { error: '移入回收站失败: ' + e.message }); }
+      try {
+        fs.renameSync(projectDir(pid), dest);
+      } catch (e) {
+        return json(res, 500, { error: '移入回收站失败: ' + e.message });
+      }
       list.splice(idx, 1);
       writeProjects(list);
       return json(res, 200, { ok: true, trashed: path.relative(OUT_DIR, dest) });
@@ -458,8 +494,11 @@ async function handleApi(req, res, rawPath) {
     // POST /api/projects/:pid/save —— 旧版：前端拿到图后再归档
     if (rest === '/save' && req.method === 'POST') {
       let body;
-      try { body = await readJsonBody(req); }
-      catch (e) { return json(res, e.statusCode || 400, { error: 'invalid json body' }); }
+      try {
+        body = await readJsonBody(req);
+      } catch (e) {
+        return json(res, e.statusCode || 400, { error: 'invalid json body' });
+      }
 
       const tree = readTreeOf(pid);
       const id = nextId(tree);
@@ -534,14 +573,15 @@ function serveApp(res) {
         '<h2 style="font-weight:600">前端尚未构建</h2>' +
         '<p style="color:#a2a3b0">先执行 <code style="background:#17171d;padding:2px 6px;border-radius:4px">npm run build</code> 生成 dist/，' +
         '或者用 <code style="background:#17171d;padding:2px 6px;border-radius:4px">npm run dev</code> 打开开发服务器（http://localhost:5173，自带热更新与 /api /v1 代理）。</p>' +
-        '<p style="color:#6d6e7e">当前地址 /api/tree 与 /v1/* 代理仍可正常使用。</p></body>'
+        '<p style="color:#6d6e7e">当前地址 /api/tree 与 /v1/* 代理仍可正常使用。</p></body>',
     );
   }
   return serveFile(INDEX, res);
 }
 
 // ---- output/ 目录浏览 ----
-const escHtml = (s) => String(s).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+const escHtml = (s) =>
+  String(s).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]);
 
 function serveOutput(res, rawPath) {
   const rel = rawPath.replace(/^\/output\/?/, '');
@@ -555,7 +595,10 @@ function serveOutput(res, rawPath) {
     // 目录列表（projects/<pid>/）
     const entries = fs.readdirSync(f).sort();
     const links = entries
-      .map((name) => `<li><a href="/output/${escHtml(rel.replace(/\/$/, ''))}/${encodeURIComponent(name)}" style="color:#cfe0ff">${escHtml(name)}</a></li>`)
+      .map(
+        (name) =>
+          `<li><a href="/output/${escHtml(rel.replace(/\/$/, ''))}/${encodeURIComponent(name)}" style="color:#cfe0ff">${escHtml(name)}</a></li>`,
+      )
       .join('');
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     return res.end(
@@ -563,7 +606,7 @@ function serveOutput(res, rawPath) {
         '<body style="background:#0b0b0e;color:#edeef2;font:13px/1.7 ui-monospace,monospace;padding:32px;margin:0">' +
         `<p><a href="/output/" style="color:#a2a3b0">← 所有项目</a></p>` +
         `<h1 style="font-size:15px;font-weight:600">output/${escHtml(rel)}</h1>` +
-        `<ul style="padding-left:18px">${links || '<li style="color:#6d6e7e">空目录</li>'}</ul></body>`
+        `<ul style="padding-left:18px">${links || '<li style="color:#6d6e7e">空目录</li>'}</ul></body>`,
     );
   }
 
@@ -580,7 +623,7 @@ function serveOutput(res, rawPath) {
             `<img src="/api/projects/${escHtml(p.id)}/image/${escHtml(n.id)}" alt="${escHtml(n.id)}" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;border:1px solid #26262f;display:block"></a>` +
             `<figcaption style="font:11px/1.5 ui-monospace,monospace;color:#a2a3b0;margin-top:6px">` +
             `<b style="color:#cfe0ff">${escHtml(n.id)}</b> · ${n.mode === 'edit' ? '编辑' : '生成'} · ${escHtml((n.params && n.params.size) || n.model || 'auto')}<br>` +
-            `<span style="color:#6d6e7e">${escHtml((n.prompt || '').slice(0, 40))}</span></figcaption></figure>`
+            `<span style="color:#6d6e7e">${escHtml((n.prompt || '').slice(0, 40))}</span></figcaption></figure>`,
         )
         .join('');
       return (
@@ -603,14 +646,17 @@ function serveOutput(res, rawPath) {
       `<h1 style="font-size:16px;font-weight:600;margin:0 0 4px">本地归档 output/</h1>` +
       `<p style="color:#6d6e7e;font-size:12px;margin:0 0 24px">${projects.length} 个项目 · ${totalNodes} 个节点</p>` +
       (sections || '<p style="color:#6d6e7e">还没有项目。</p>') +
-      '</body>'
+      '</body>',
   );
 }
 
 // ---- 静态文件 ----
 function serveFile(file, res) {
   fs.readFile(file, (err, buf) => {
-    if (err) { res.writeHead(500, { 'Content-Type': 'text/plain' }); return res.end('read error: ' + err.message); }
+    if (err) {
+      res.writeHead(500, { 'Content-Type': 'text/plain' });
+      return res.end('read error: ' + err.message);
+    }
     const ext = path.extname(file).toLowerCase();
     res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
     res.end(buf);
@@ -621,7 +667,10 @@ function serveFile(file, res) {
 function proxyToUpstream(req, res) {
   const chunks = [];
   req.on('data', (c) => chunks.push(c));
-  req.on('error', () => { res.writeHead(400); res.end('bad request'); });
+  req.on('error', () => {
+    res.writeHead(400);
+    res.end('bad request');
+  });
   req.on('end', () => {
     const body = Buffer.concat(chunks);
     const headers = { ...req.headers };
@@ -639,7 +688,7 @@ function proxyToUpstream(req, res) {
         h['access-control-allow-origin'] = '*';
         res.writeHead(proxyRes.statusCode || 502, h);
         proxyRes.pipe(res);
-      }
+      },
     );
     proxyReq.on('error', (e) => {
       res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -659,7 +708,10 @@ function createServer() {
     res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,PATCH,OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Authorization,Content-Type,Accept');
     res.setHeader('Access-Control-Max-Age', '86400');
-    if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204);
+      return res.end();
+    }
 
     const rawPath = decodeURIComponent(req.url.split('?')[0]);
 
@@ -700,9 +752,11 @@ if (require.main === module) {
     console.log('  归档目录: ' + PROJECTS_DIR + '  (' + readProjects().length + ' 个项目)');
     console.log('  按 Ctrl+C 停止\n');
     const cmd =
-      process.platform === 'win32' ? `start "" "${addr}"` :
-      process.platform === 'darwin' ? `open "${addr}"` :
-      `xdg-open "${addr}"`;
+      process.platform === 'win32'
+        ? `start "" "${addr}"`
+        : process.platform === 'darwin'
+          ? `open "${addr}"`
+          : `xdg-open "${addr}"`;
     exec(cmd, () => {});
   });
 }

@@ -169,14 +169,14 @@ function CanvasInner() {
       a.click();
       a.remove();
     },
-    [projectId]
+    [projectId],
   );
 
   const askDelete = useCallback(
     (node) => {
       if (window.confirm(`从时间树移除节点 ${node.id}？磁盘文件会保留，不影响其它分支。`)) deleteNode(node);
     },
-    [deleteNode]
+    [deleteNode],
   );
 
   // ---- 节点与边 ----
@@ -227,7 +227,7 @@ function CanvasInner() {
               color: isHot || isPending ? 'var(--c-accent)' : 'var(--edge)',
             },
           };
-        })
+        }),
     );
   }, [tree, pending, selectedId, projectId, setNodes, setEdges, branchFrom, download, askDelete]);
 
@@ -436,11 +436,7 @@ function CanvasInner() {
               在下方写下第一条 Prompt，生成结果会落到这里并自动归档。每个节点都能拖动，也能「基于此编辑」开出新分支。
             </p>
             <div className="flex items-center gap-2 pt-1">
-              <button
-                type="button"
-                onClick={focusPrompt}
-                className="pill px-4 py-2 text-[14.5px] font-medium"
-              >
+              <button type="button" onClick={focusPrompt} className="pill px-4 py-2 text-[14.5px] font-medium">
                 <Sparkle size={13} weight="light" />
                 写第一条 Prompt
               </button>

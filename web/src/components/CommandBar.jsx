@@ -1,14 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  CircleNotch,
-  Faders,
-  Minus,
-  Plus,
-  PaintBrush,
-  WarningCircle,
-  X,
-  ArrowUp,
-} from '@phosphor-icons/react';
+import { CircleNotch, Faders, Minus, Plus, PaintBrush, WarningCircle, X, ArrowUp } from '@phosphor-icons/react';
 import { useStore } from '../store.js';
 import { DEFAULT_PARAMS, PARAM_SCHEMA, channelById, CHANNELS } from '../catalog.js';
 import ModelPicker, { ModelButton } from './ModelPicker.jsx';
@@ -72,9 +63,7 @@ function RefStrip() {
         >
           清空
         </button>
-        {parent && (
-          <span className="font-mono text-[12.5px] text-ink-3">挂在 {parent.nodeId} 之下</span>
-        )}
+        {parent && <span className="font-mono text-[12.5px] text-ink-3">挂在 {parent.nodeId} 之下</span>}
       </div>
     </div>
   );

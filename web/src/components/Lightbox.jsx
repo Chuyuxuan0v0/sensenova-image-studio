@@ -48,9 +48,7 @@ export default function Lightbox() {
     >
       <header className="flex items-center gap-3 px-4 py-3 sm:px-6">
         <span className="font-mono text-[15px] font-semibold text-ink tnum">{node.id}</span>
-        <span className="truncate text-[14.5px] text-ink-3">
-          {modelLabel(node.model) || node.model || 'U1.5 Lite'}
-        </span>
+        <span className="truncate text-[14.5px] text-ink-3">{modelLabel(node.model) || node.model || 'U1.5 Lite'}</span>
         <button
           type="button"
           onClick={closeLightbox}

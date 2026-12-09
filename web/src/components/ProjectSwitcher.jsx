@@ -125,7 +125,11 @@ function ProjectDialog({ mode, project, onClose }) {
             <button type="button" onClick={onClose} className="pill px-4 py-2 text-[14.5px] font-medium">
               取消
             </button>
-            <button type="submit" disabled={!name.trim() || busy} className="btn-primary py-1.5 pl-4 pr-4 text-[14.5px]">
+            <button
+              type="submit"
+              disabled={!name.trim() || busy}
+              className="btn-primary py-1.5 pl-4 pr-4 text-[14.5px]"
+            >
               {busy && <CircleNotch size={13} weight="bold" className="animate-spin" />}
               {mode === 'create' ? '创建项目' : '保存'}
             </button>
@@ -154,7 +158,12 @@ function ConfirmDelete({ project, onCancel, onConfirm }) {
         if (e.target === e.currentTarget) onCancel();
       }}
     >
-      <div role="alertdialog" aria-modal="true" aria-labelledby="project-delete-title" className="shell w-full max-w-[400px]">
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="project-delete-title"
+        className="shell w-full max-w-[400px]"
+      >
         <div className="core-solid overflow-hidden">
           <header className="flex items-center gap-2 border-b border-hairline px-4 py-3.5">
             <WarningCircle size={15} weight="light" className="text-err" />
@@ -167,11 +176,17 @@ function ConfirmDelete({ project, onCancel, onConfirm }) {
               确定删除「<span className="font-medium">{project.name}</span>」？
             </p>
             <p className="text-[14.5px] leading-relaxed text-ink-3">
-              {project.nodeCount || 0} 个节点与图片会移到 <span className="font-mono text-ink-2">output/.trash</span>，可手动恢复。
+              {project.nodeCount || 0} 个节点与图片会移到 <span className="font-mono text-ink-2">output/.trash</span>
+              ，可手动恢复。
             </p>
           </div>
           <footer className="flex items-center justify-end gap-2 border-t border-hairline px-4 py-3">
-            <button ref={cancelRef} type="button" onClick={onCancel} className="pill px-4 py-2 text-[14.5px] font-medium">
+            <button
+              ref={cancelRef}
+              type="button"
+              onClick={onCancel}
+              className="pill px-4 py-2 text-[14.5px] font-medium"
+            >
               取消
             </button>
             <button
@@ -273,7 +288,11 @@ export default function ProjectSwitcher() {
                         className="flex min-w-0 flex-1 items-center gap-2.5 py-1.5 pl-1.5 text-left"
                       >
                         {p.cover ? (
-                          <img src={p.cover} alt="" className="size-9 shrink-0 rounded-[10px] border border-hairline object-cover" />
+                          <img
+                            src={p.cover}
+                            alt=""
+                            className="size-9 shrink-0 rounded-[10px] border border-hairline object-cover"
+                          />
                         ) : (
                           <span className="grid size-9 shrink-0 place-items-center rounded-[10px] border border-hairline bg-surface-2 text-ink-3">
                             <FolderSimple size={15} weight="light" />
@@ -281,7 +300,9 @@ export default function ProjectSwitcher() {
                         )}
                         <span className="min-w-0 flex-1">
                           <span className="flex items-center gap-1.5">
-                            <span className={`truncate text-[15px] ${active ? 'font-semibold text-ink' : 'font-medium text-ink-2'}`}>
+                            <span
+                              className={`truncate text-[15px] ${active ? 'font-semibold text-ink' : 'font-medium text-ink-2'}`}
+                            >
                               {p.name}
                             </span>
                             {active && <Check size={12} weight="bold" className="shrink-0 text-accent" />}
