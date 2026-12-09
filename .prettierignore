@@ -1,0 +1,6 @@
+*.md
+package-lock.json
+dist/
+output/
+.verify/
+logs/

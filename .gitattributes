@@ -1,0 +1,7 @@
+# 统一换行符为 LF，跨机器行为一致（Prettier endOfLine 默认 lf）
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
