@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { Columns, DownloadSimple, PaintBrush, X } from '@phosphor-icons/react';
 import { useStore } from '../store.js';
 import { nodeImage } from '../api.js';
-import { modelLabel } from './ImageNode.jsx';
+import { modelLabel } from '../catalog.js';
 
 /** 全屏看图：单图，或与父节点并排对比 */
 export default function Lightbox() {

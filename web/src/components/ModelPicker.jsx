@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CaretDown, Check, Key, X } from '@phosphor-icons/react';
 import { useStore } from '../store.js';
-import { CHANNELS, PROTOCOL_INFO, channelById } from '../catalog.js';
-import { modelLabel } from './ImageNode.jsx';
+import { CHANNELS, PROTOCOL_INFO, channelById, modelLabel } from '../catalog.js';
 
 /**
  * 模型选择器：从命令栏弹出。

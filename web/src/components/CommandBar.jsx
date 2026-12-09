@@ -97,7 +97,8 @@ export default function CommandBar() {
 
   const channel = channelById(activeChannel) || CHANNELS[0];
   const protocol = channel.protocol;
-  const current = { ...DEFAULT_PARAMS[protocol], ...(params[protocol] || {}) };
+  // current 的身份必须稳定，否则下面的 useMemo 每次渲染都重算 paramSummary
+  const current = useMemo(() => ({ ...DEFAULT_PARAMS[protocol], ...(params[protocol] || {}) }), [protocol, params]);
   const summary = useMemo(() => paramSummary(protocol, current), [protocol, current]);
   const maxCount = PARAM_SCHEMA[protocol]?.find((f) => f.key === 'n')?.max || 1;
   const count = Number(current.n) || 1;

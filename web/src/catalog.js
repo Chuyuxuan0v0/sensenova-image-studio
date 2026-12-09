@@ -345,3 +345,21 @@ export function shortParamTag(protocol, params) {
   }
   return '';
 }
+
+/** 模型 ID 的短显示名，节点卡片 / 检查器 / 选择器共用 */
+const MODEL_LABEL = {
+  'sensenova-u1.5-lite': 'U1.5 Lite',
+  'gemini-nano-banana-2.1': 'NB 2.1',
+  'gemini-3.1-flash-image': 'NB 2',
+  'gemini-3.1-flash-lite-image': 'NB 2 Lite',
+  'gemini-3-pro-image': 'NB Pro',
+  'gemini-2.5-flash-image': 'NB 2.5',
+  'gpt-image-2.5-sunburst': 'GPT 2.5 Sunburst',
+  'gpt-image-2.5-flare': 'GPT 2.5 Flare',
+  'gpt-image-2': 'GPT 2',
+  'gpt-image-1.5': 'GPT 1.5',
+  'gpt-image-1-mini': 'GPT 1 mini',
+  'chatgpt-image-latest': 'ChatGPT Image',
+};
+
+export const modelLabel = (id) => (id ? MODEL_LABEL[id] || id : null);

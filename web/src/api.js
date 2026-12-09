@@ -15,7 +15,7 @@ async function readJson(res) {
 }
 
 async function jsonOrThrow(res) {
-  const { json, text } = await readJson(res);
+  const { json } = await readJson(res);
   if (!res.ok) {
     const err = new Error(
       json?.error?.message ||

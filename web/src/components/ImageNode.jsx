@@ -2,24 +2,7 @@ import { memo, useEffect, useState } from 'react';
 import { Handle, Position } from '@xyflow/react';
 import { PaintBrush, DownloadSimple, Trash, CircleNotch, Sparkle } from '@phosphor-icons/react';
 import { nodeImage } from '../api.js';
-import { shortParamTag } from '../catalog.js';
-
-const MODEL_LABEL = {
-  'sensenova-u1.5-lite': 'U1.5 Lite',
-  'gemini-nano-banana-2.1': 'NB 2.1',
-  'gemini-3.1-flash-image': 'NB 2',
-  'gemini-3.1-flash-lite-image': 'NB 2 Lite',
-  'gemini-3-pro-image': 'NB Pro',
-  'gemini-2.5-flash-image': 'NB 2.5',
-  'gpt-image-2.5-sunburst': 'GPT 2.5 Sunburst',
-  'gpt-image-2.5-flare': 'GPT 2.5 Flare',
-  'gpt-image-2': 'GPT 2',
-  'gpt-image-1.5': 'GPT 1.5',
-  'gpt-image-1-mini': 'GPT 1 mini',
-  'chatgpt-image-latest': 'ChatGPT Image',
-};
-
-export const modelLabel = (id) => (id ? MODEL_LABEL[id] || id : null);
+import { modelLabel, shortParamTag } from '../catalog.js';
 
 const iconBtn =
   'grid size-7 place-items-center rounded-full border border-white/15 bg-black/55 text-white/90 backdrop-blur-md transition-all duration-300 ease-[var(--ease-spring)] hover:bg-black/75 hover:text-white active:scale-95';

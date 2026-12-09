@@ -41,13 +41,15 @@ export default [
   },
 
   // 浏览器 JSX：web/src（React 19 + Vite）
-  // 注意：ESLint 默认只 lint .js/.mjs/.cjs —— 正是这个 files glob 把 .jsx 拉进来
+  // 注意：ESLint 默认只 lint .js/.mjs/.cjs —— 正是这个 files glob 把 .jsx 拉进来；
+  // espree 还需要 ecmaFeatures.jsx 才能解析 JSX 语法。
   {
     files: ['web/src/**/*.{js,jsx}'],
     languageOptions: {
       ecmaVersion: 'latest',
       sourceType: 'module',
       globals: { ...globals.browser },
+      parserOptions: { ecmaFeatures: { jsx: true } },
     },
     plugins: { 'react-hooks': reactHooks, 'react-refresh': reactRefresh },
     rules: {

@@ -2,8 +2,7 @@ import { useMemo } from 'react';
 import { ArrowSquareOut, Columns, Copy, DownloadSimple, PaintBrush, Sparkle, Trash, X } from '@phosphor-icons/react';
 import { useStore } from '../store.js';
 import { nodeImage } from '../api.js';
-import { describeParams } from '../catalog.js';
-import { modelLabel } from './ImageNode.jsx';
+import { describeParams, modelLabel } from '../catalog.js';
 
 const fmtTime = (iso) => {
   if (!iso) return null;

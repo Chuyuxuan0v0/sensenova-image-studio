@@ -216,7 +216,7 @@ async function downloadToBuffer(urlStr) {
   try {
     res = await fetch(urlStr, { method: 'GET' });
   } catch (e) {
-    throw new Error('下载失败：' + e.message);
+    throw new Error('下载失败：' + e.message, { cause: e });
   }
   if (!res.ok) throw new Error('下载 HTTP ' + res.status);
   const buffer = Buffer.from(await res.arrayBuffer());
