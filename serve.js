@@ -24,7 +24,8 @@ const PROJECTS_DIR = path.join(OUT_DIR, 'projects');
 const PROJECTS_FILE = path.join(OUT_DIR, 'projects.json');
 const TRASH_DIR = path.join(OUT_DIR, '.trash');
 const LEGACY_TREE = path.join(OUT_DIR, 'tree.json');
-const MAX_BODY_BYTES = 150 * 1024 * 1024; // 参考图走 base64，留足空间
+// 参考图走 base64，留足空间；测试时用 SENSENOVA_MAX_BODY_BYTES 调小以便测 413
+const MAX_BODY_BYTES = Number(process.env.SENSENOVA_MAX_BODY_BYTES) || 150 * 1024 * 1024;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
