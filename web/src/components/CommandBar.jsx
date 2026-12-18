@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CircleNotch, Faders, Minus, Plus, PaintBrush, WarningCircle, X, ArrowUp } from '@phosphor-icons/react';
 import { useStore } from '../store.js';
 import { fieldsFor } from '../catalog.js';
@@ -109,12 +109,18 @@ export default function CommandBar() {
   const count = Number(current.n) || 1;
   const isEdit = refs.length > 0;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (CSS.supports('field-sizing', 'content')) return;
     const el = taRef.current;
     if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
-  }, [prompt]);
+    const fit = () => {
+      el.style.height = 'auto';
+      el.style.height = `${el.scrollHeight}px`;
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [prompt, isEdit, sheetOpen]);
 
   useEffect(() => {
     if (focusNonce) taRef.current?.focus();
@@ -135,6 +141,7 @@ export default function CommandBar() {
           <textarea
             ref={taRef}
             id="prompt-input"
+            aria-label="提示词"
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             onKeyDown={(e) => {
@@ -156,7 +163,7 @@ export default function CommandBar() {
                 ? '描述要改成什么，例如：把背景换成雪山，人物保持不变'
                 : '描述你想要的画面，例如：一只海獭宝宝漂在平静海面上，柔和晨光，写实摄影'
             }
-            className="max-h-[200px] w-full resize-none bg-transparent px-1 text-[17px] leading-relaxed text-ink outline-none placeholder:text-ink-3"
+            className="block max-h-[200px] min-h-10 w-full resize-none bg-transparent py-1.5 text-[17px] leading-7 text-ink placeholder:text-ink-3"
           />
 
           {error && (

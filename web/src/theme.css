@@ -150,10 +150,20 @@ body::after {
   font-variant-numeric: tabular-nums;
 }
 
-/* 键盘焦点：只有一种样式 */
+/* 键盘焦点 */
 :where(button, a, input, select, textarea, [tabindex]):focus-visible {
   outline: 2px solid var(--c-accent);
   outline-offset: 2px;
+}
+
+/* 提示词与工具栏共用圆角边界，避免在内部再画一个矩形。 */
+#prompt-input {
+  field-sizing: content;
+  outline: none;
+}
+
+.core:has(> #prompt-input:focus-visible) {
+  border-color: color-mix(in srgb, var(--c-accent) 45%, var(--c-hairline));
 }
 
 /* 滚动条：浮层里的原生滚动条太粗会破坏玻璃质感。
