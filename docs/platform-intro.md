@@ -10,9 +10,9 @@
 
 ## 1. What it is / 这是什么
 
-**EN —** The viewport *is* the canvas. There is no separate "gallery" and no "history page": every generation becomes a node in a time tree you can drag, zoom and branch from. A text-to-image run creates a root; an image edit attaches under the node its reference came from, which is how you keep exploring one idea without losing the path that produced it. The studio speaks six channel configurations over five upstream protocols, and the parameter drawer rewrites itself for whichever protocol the active channel uses.
+**EN —** Each image appears on the canvas as a node. Editing an earlier result adds a branch without replacing its parent. The history dialog shows the last 100 tasks in the current project, including failed and interrupted requests.
 
-**中文 —** 视口**就是**画布。没有单独的「作品库」，也没有「历史页」：每次生成都是一个节点，落在可拖动、可缩放、可分支的时间树上。文生图生成一个根节点；图片编辑挂在「参考图所属的那个节点」下面，于是同一个想法可以一直往下探索，又不会丢掉产生它的那条路径。平台内置 6 个渠道配置、覆盖 5 种上游协议，参数抽屉会随当前渠道的协议自动换表单。
+**中文 —** 每张图片都是画布上的一个节点。从已有图片继续编辑会新增分支，原图不会被覆盖。右上角「生成记录」可以查看当前项目最近 100 条任务，包括失败和中断的请求。
 
 ---
 
@@ -40,19 +40,22 @@ A channel = protocol + base URL + API key; models hang off the channel. Official
 
 | Channel / 渠道 | Protocol / 协议 | Default base URL / 默认 Base URL | Models / 模型 |
 |---|---|---|---|
-| SenseNova（商汤官方） | SenseNova JSON | `https://token.sensenova.cn/v1` | `sensenova-u1.5-lite` |
+| SenseNova（商汤官方） | SenseNova JSON | `https://token.sensenova.cn/v1` | `sensenova-u1.6-lite` (default / 默认)、`sensenova-u1.5-lite` |
 | Nano Banana（Google 官方原生） | Gemini Interactions | `https://generativelanguage.googleapis.com` | `gemini-nano-banana-2.1`、`gemini-3.1-flash-image`、`gemini-3.1-flash-lite-image`、`gemini-3-pro-image`、`gemini-2.5-flash-image` |
 | GPT Image（OpenAI 官方） | OpenAI Images | `https://api.openai.com/v1` | `gpt-image-2.5-sunburst`、`gpt-image-2.5-flare`、`gpt-image-2`、`gpt-image-1.5`、`gpt-image-1-mini`、`chatgpt-image-latest` |
 | 中转 · Images 协议 | OpenAI Images | 自填 | GPT Image + Nano Banana 全系 |
 | 中转 · Gemini 原生 | Gemini generateContent | 自填 | Nano Banana 全系 |
 | 中转 · Chat 生图 | OpenAI 兼容 Chat | 自填 | Nano Banana 全系 |
 
-Any model id can also be typed by hand into "自定义模型 ID" — useful when a relay exposes a model the catalogue does not know yet.
-任何模型 ID 也能手动填进「自定义模型 ID」——中转站上新模型时不用等目录更新。
+Manage channels in **接入设置**. Select **保存并使用** to activate a channel. Search for models or add a custom ID from the picker. Exported configurations do not contain API keys.
+
+在「接入设置」中管理渠道，点「保存并使用」切换到该渠道。模型选择器可以搜索或添加自定义 ID，导出配置不含 API Key。
+
+![Channel settings / 接入设置](ui-settings.jpg)
 
 **Parameter forms per protocol / 各协议的参数表单**
 
-- **SenseNova**: 尺寸（自动 / 2048×2048 / 2720×1536 / 1536×2720 / 1664×2496 / 2496×1664 / 4096×4096）、输出格式、返回方式（base64 / URL）、官方水印、Prompt 润色、数量（≤ 4）
+- **SenseNova U1.6 Lite**: one output, 1–5 references for edits, custom size and self-correction / 单次生成 1 张，编辑支持 1 至 5 张参考图，可设自定义尺寸、输出格式、返回方式、水印、Prompt 润色和自修正。
 - **Gemini**: 比例（1:1 / 16:9 / 9:16 / 4:3 / 3:4 / 3:2 / 2:3 / 4:5 / 5:4 / 21:9，Nano Banana 2.1 等还支持 4:1 / 1:4 / 8:1 / 1:8）、分辨率（自动 / 1K / 2K / 4K）、输出格式、Google 搜索接地、数量（≤ 4）
 - **OpenAI Images**: 尺寸（gpt-image-2 / 2.5 可填任意 16 倍数分辨率）、画质（auto / low / medium / high / xhigh / max）、背景、输出格式、内容审核、数量（≤ 4）
 
@@ -93,10 +96,10 @@ Any model id can also be typed by hand into "自定义模型 ID" — useful when
 | Area / 区域 | Contents / 内容 |
 |---|---|
 | Top-left island / 顶部左浮岛 | Brand + **project switcher**（新建 / 改名 / 删除）/ 品牌与项目切换器 |
-| Top-right island / 顶部右浮岛 | Node count, **light/dark toggle**, connection settings, archive link / 节点数、明暗主题切换、接入设置、归档入口 |
+| Top right / 右上角 | Node count, task history, theme, settings and archive / 节点数、生成记录、主题、接入设置与归档 |
 | Canvas / 画布 | React Flow time tree: drag, zoom, pan, minimap; drop an image to add a reference / React Flow 时间树：拖拽、缩放、平移、小地图；拖入图片即加参考图 |
 | Bottom command bar / 底部命令栏 | Prompt, model picker, parameter summary, count, generate / prompt、模型选择、参数摘要、数量、生成 |
-| Right drawers / 右侧抽屉 | Generation parameters, connection settings, node inspector / 生成参数、接入设置、节点检查器 |
+| Right drawers / 右侧抽屉 | Generation parameters and node inspector / 生成参数与节点检查器 |
 
 Light and dark themes: one click in the top-right island. Dark is a darkroom, light is warm paper. The type system is Lexend + Noto Sans SC + JetBrains Mono, sized for long reading sessions.
 明暗双主题：右上角一键切换。深色是暗房，浅色是暖纸白。字体用 Lexend + Noto Sans SC + JetBrains Mono，字号按长时间阅读调过。
@@ -105,20 +108,17 @@ Light and dark themes: one click in the top-right island. Dark is a darkroom, li
 
 ## 7. Quick start / 快速开始
 
-```bash
-npm install
-npm run build      # build the frontend into dist/  / 构建前端到 dist/
-npm start          # archive API + same-origin proxy on :9119  / 归档 API + 同源代理
-```
+Use Node.js 22.13+ (24 recommended). Before upgrading, stop the server and back up `output/`. The first launch migrates the old JSON index to `output/studio.db`. Images remain in project folders.
 
-Open the connection settings (top-right) and paste the API key of the channel you want to use, then pick a model and start generating.
-打开右上角的接入设置，填上要用的渠道的 API Key，选好模型就可以开画了。
+需要 Node.js 22.13 及以上版本，推荐 Node 24。升级前请停服并备份整个 `output/`。首次启动会把旧 JSON 索引迁移到 `output/studio.db`，图片继续保存在项目目录。
 
 ```bash
-npm start          # terminal 1: archive API + proxy (9119)
-npm run dev        # terminal 2: Vite dev server (5173, proxies /api and /v1)
-npm test           # node --test: 18 protocol cases against a local fake upstream
+npm ci
+npm run build
+npm start
 ```
+
+[First run and development](../README.md#quick-start) · [首次使用和本地开发](../README.zh-CN.md#快速开始)
 
 ---
 
@@ -127,4 +127,4 @@ npm test           # node --test: 18 protocol cases against a local fake upstrea
 - **One adapter, five protocols.** `lib/providers.js` exposes a single `generate({protocol, baseUrl, apiKey, model, prompt, images, params, timeoutMs})` and normalises every upstream into the same shape: `{images, text, revisedPrompt, usage, upstream}`. Errors (401 / 429 / safety blocks) become readable text; `n > 1` fans out concurrently.
 - **The frontend never talks to an upstream.** It only describes "channel + model + parameters"; the protocol translation lives on the server.
 - **Legacy stays working.** Old archives without `provider / protocol / model` fields still render, and the old `/api/tree`, `/api/save`, `/api/image/<id>`, `/api/node/<id>` endpoints still map to the first project.
-- **Verified against the real upstream.** SenseNova was exercised end-to-end with a live key: text-to-image returned 2720×1536 in 21.8 s, image editing returned 2048×2048 with `image_tokens: 8192`, and `output_format` was confirmed to really control the stored file type. The other channels are covered by the local fake-upstream test suite (18 cases) and have not yet been run against live keys.
+- **Verification.** Run `npm run check` and `npm run test:e2e` for offline checks. The optional `npm run verify:sensenova` makes one real generation and one edit and consumes provider quota. / 常规测试不调用付费接口。可选的商汤实测会执行一次文生图和一次编辑，消耗渠道额度。

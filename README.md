@@ -4,34 +4,50 @@
 
 **English** · [中文](README.zh-CN.md)
 
-A local studio that speaks to **SenseNova**, **Nano Banana (Gemini)**, **GPT Image** and any **OpenAI-compatible relay**: text-to-image and image editing, every result archived locally, and a branching time tree to walk back through generations.
+Image Studio keeps each generation and edit on a branching canvas. Pick an earlier image and try a different edit without overwriting the original or its other variants. Connect SenseNova, Gemini, GPT Image or a compatible relay.
 
-![Demo: one prompt, then edits branching into two variants](docs/demo.png)
+![Two edits of the same illustration: snowy peaks and a volcanic landscape](docs/demo.png)
 
-> Bilingual platform introduction: [docs/platform-intro.md](docs/platform-intro.md)
+**Local storage, remote generation.** Images stay in project folders. SQLite tracks prompts, parameters, tasks and the links between images. When you generate or edit, the local server sends your prompt and any reference images to the selected provider.
 
-## Interface: canvas first
+[Quick start](#quick-start) · [Channels and protocols](#channels-and-protocols) · [Archive migration and backup](#archive-migration-and-backup) · [Changelog](CHANGELOG.md) · [Platform guide](docs/platform-intro.md)
 
-The viewport is the canvas; everything else floats on top of it. UI labels are currently in Chinese.
+## Quick start
 
-| Area | Contents |
-|------|----------|
-| Top-left island | Brand and the **project switcher** (create / rename / delete) |
-| Top-right island | Node count, generation history, **light/dark toggle**, connection settings, `output/` link |
-| Canvas | React Flow time tree: draggable, zoomable, pannable nodes with a minimap. Drop an image onto the canvas to add it as a reference |
-| Bottom command bar | Prompt, model picker, parameter summary, count, generate (`Ctrl` / `⌘` + `Enter`) |
-| Right drawers | Generation parameters (per model), node inspector |
+Use **Node.js 22.13 or later** (Node 24 recommended). Upgrading? Stop the server and [back up the entire `output/` directory](#archive-migration-and-backup) before the first launch, which migrates existing archives automatically.
 
-![Dark theme](docs/ui-overview.jpg)
+```bash
+git clone https://github.com/Chuyuxuan0v0/sensenova-image-studio.git
+cd sensenova-image-studio
+npm ci
+npm run build
+npm start
+```
 
-![Light theme](docs/ui-light.jpg)
+1. Open [Image Studio](http://127.0.0.1:9119/) and click the gear in the top right (**接入设置**). The interface is in Chinese.
+2. Select a channel, enter your API key and click **保存并使用** (Save and use). Fresh installs default to **SenseNova U1.6 Lite**.
+3. Type a prompt at the bottom and click **生成** (Generate) or press `Ctrl + Enter` (`⌘ + Enter` on macOS). Generation and editing consume provider quota.
 
-- **Light and dark themes**: one click in the top-right island. Dark is a darkroom, light is warm paper.
-- **Time tree**: each result is a node. A text-to-image run creates a root; an edit attaches under the node its reference came from, which is what makes git-like branching from any past node possible.
-- **Branching**: click a node, then "基于此编辑" (branch from this) in the inspector. The reference image and prompt are filled in, and the next result attaches under that node.
-- **Projects**: each project owns its own tree and archive directory (`output/projects/<id>/`). Deleting moves the directory to `output/.trash/` so it can be restored by hand.
+![Connection settings with a channel list, empty API key field and default model selector](docs/ui-settings.jpg)
 
-![Node inspector](docs/ui-inspector.jpg)
+## Branch from an image
+
+- **Adjust the output.** Click the size and format next to the model to change resolution, file format or self-correction. The prompt box grows as text wraps and adapts to the available width.
+- **Try another edit.** Select a node and click **基于此编辑** (Edit from here). Change the prefilled prompt and click **开始编辑** (Start editing). The new image appears under its parent. You can also paste an image or drop it on the canvas.
+- **Find a result.** Open **生成记录** (History) in the top right to see the project's last 100 tasks. Click a result ID to revisit a node still on the canvas. Open its preview to compare it with its parent.
+
+Here an older U1.5 result (`n2`) is the reference for a new U1.6 Lite edit. The node shows the model that produced the image. The bottom picker controls the next request.
+
+![Editing from node n2 with the reference and prompt visible in the command bar](docs/ui-light.jpg)
+
+<details>
+<summary>Dark canvas and node inspector</summary>
+
+![Dark canvas with branching edits and minimap](docs/ui-overview.jpg)
+
+![Node inspector with prompt, reference image and parent comparison](docs/ui-inspector.jpg)
+
+</details>
 
 ## Channels and protocols
 
@@ -58,6 +74,8 @@ The parameter drawer swaps its form per protocol:
 - **Gemini**: aspect ratio (1:1 / 16:9 / 9:16 / 4:3 / 3:4 / 3:2 / 2:3 / 4:5 / 5:4 / 21:9, plus 4:1 / 1:4 / 8:1 / 1:8 on Nano Banana 2.1 and friends), 1K / 2K / 4K, output format, Google Search grounding
 - **OpenAI Images**: size (gpt-image-2 / 2.5 accept any multiple-of-16 resolution), quality (including xhigh / max), background, output format, moderation
 
+![U1.6 Lite settings: custom size, format, watermark, prompt extension and self-correction](docs/ui-params.jpg)
+
 ## Keys and safety
 
 - **API keys live only in browser localStorage**, never in a server-side file, one per channel.
@@ -71,15 +89,7 @@ Use Node.js 22.13 or later, preferably Node 24. Stop the server and copy the ent
 
 Stop the server before backing up or restoring the whole directory, including any WAL files. Use the pre-upgrade backup when rolling back to JSON-based versions. Backups exclude browser keys. Project deletion moves the directory to trash and marks the project in SQLite. Manual recovery requires restoring the directory and clearing `projects.trashed` for that project.
 
-## Quick start
-
-```bash
-npm install
-npm run build      # build the frontend into dist/
-npm start          # archive API + same-origin proxy, opens the browser
-```
-
-Then open the connection settings (top-right) and paste the API key for the channel you want.
+## Development
 
 ### Development mode (hot reload)
 
@@ -112,6 +122,8 @@ web/
     api.js                API wrappers (/api/*)
     catalog.js            channel and model catalogue, parameter form definitions
     theme.css             light/dark tokens, component primitives, React Flow overrides
+    features/settings/    channel profiles, model discovery, import and export
+    features/tasks/       project history and navigation to result nodes
     components/
       Canvas.jsx          canvas: React Flow + dagre layout + position persistence
       ImageNode.jsx       node card (including the pending placeholder)
@@ -124,10 +136,14 @@ web/
       TopBar.jsx          the two top islands
       ProjectSwitcher.jsx project switch / create / rename / delete
       Toast.jsx           toast
+lib/archive.js            SQLite migration, projects, nodes and tasks
+lib/provider-settings.js  channel validation and version checks
+shared/providers.mjs      shared protocol and model definitions
 lib/providers.js          protocol adapters: five protocols, one return shape
-serve.js                  local server: dist/ + /api archive + /v1 proxy
+serve.js                  Fastify API: dist/ + /api archive + /v1 proxy
 proxy.js                  standalone CORS proxy (for opening static files directly)
-tests/providers.test.js   protocol adapter tests
+tests/                    archive, adapter and server tests
+e2e/                      Playwright browser tests
 vite.config.mjs           Vite config (root=web, outDir=../dist, dev proxy)
 docs/                     README screenshots
 output/                   archived images (gitignored)

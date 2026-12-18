@@ -4,34 +4,50 @@
 
 [English](README.md) · **中文**
 
-一个跑在本机的图像创作台：接入 **SenseNova**、**Nano Banana（Gemini）**、**GPT Image** 以及任意 **OpenAI 兼容中转**，文生图 / 图片编辑，结果自动本地归档，并用**可分支的时间树**回溯每一次生成。
+图像创作台把每次生成和编辑连成一棵树。选一张旧图，就能从那里继续改，原图和其他版本都保留。支持商汤 SenseNova、Gemini、GPT Image 和兼容中转。
 
-![演示：一次文生图分支出两条编辑](docs/demo.png)
+![浅色画布：从同一张窗边插画分出雪山和火焰山两个版本](docs/demo.png)
 
-> 中英双语平台介绍：[docs/platform-intro.md](docs/platform-intro.md)
+**本地保存，远程生成。** 图片保存在项目目录，SQLite 记录提示词、参数、任务状态和图片之间的关系。生成时，本机服务会把提示词和参考图发给你选定的渠道。
 
-## 界面：画布优先
+[快速开始](#快速开始) · [渠道与协议](#渠道与协议) · [归档迁移与备份](#归档迁移与备份) · [更新记录](CHANGELOG.md) · [平台介绍](docs/platform-intro.md)
 
-整个视口就是画布，其余都是浮在它上面的：
+## 快速开始
 
-| 区域 | 内容 |
-|------|------|
-| 顶部左浮岛 | 品牌 + **项目切换器**（新建 / 改名 / 删除） |
-| 顶部右浮岛 | 节点数、生成记录、**明暗主题切换**、接入设置、`output/` 归档入口 |
-| 画布 | React Flow 时间树：节点可拖动、缩放、平移、小地图；把图片拖进画布即加入参考图 |
-| 底部命令栏 | Prompt、模型选择、参数摘要、数量、生成（`Ctrl` / `⌘` + `Enter`） |
-| 右侧抽屉 | 生成参数（按模型变化）、节点检查器 |
+需要 **Node.js 22.13 或更高版本**，推荐 Node 24。旧版用户请先停服并[备份整个 `output/` 目录](#归档迁移与备份)，首次启动会自动迁移。
 
-![深色主题](docs/ui-overview.jpg)
+```bash
+git clone https://github.com/Chuyuxuan0v0/sensenova-image-studio.git
+cd sensenova-image-studio
+npm ci
+npm run build
+npm start
+```
 
-![浅色主题](docs/ui-light.jpg)
+1. 打开 [本地创作台](http://127.0.0.1:9119/)，点右上角齿轮进入「接入设置」。
+2. 选择渠道，填入自己的 API Key，点「保存并使用」。新安装默认选中 **SenseNova U1.6 Lite**。
+3. 在底部输入提示词，点「生成」或按 `Ctrl + Enter`（macOS 用 `⌘ + Enter`）。生成和编辑会消耗所选渠道的额度。
 
-- **明暗双主题**：右上角一键切换。深色是暗房，浅色是暖纸白。
-- **时间树**：每张结果是一个节点。文生图是根节点，图片编辑挂在参考图所属节点之下，所以能像 git 一样从任意历史节点开出分支。
-- **分支**：点一个节点 → 检查器里「基于此编辑」，参考图与 prompt 自动回填，新结果挂在该节点之下。
-- **项目**：每个项目有独立的时间树与归档目录（`output/projects/<id>/`）。删除会把目录移到 `output/.trash/`，可手动恢复。
+![接入设置：配置渠道、默认模型和 API Key，或导入导出配置](docs/ui-settings.jpg)
 
-![节点检查器](docs/ui-inspector.jpg)
+## 从一张图开始
+
+- **调整参数**：点击模型旁的尺寸和格式，设置分辨率、输出格式或自修正。输入区会随文字换行和窗口宽度自动伸缩。
+- **尝试另一种改法**：选中节点，点「基于此编辑」。参考图和提示词会自动填好；修改描述后点「开始编辑」，结果会挂在原节点下。也可以直接粘贴图片或拖到画布上。
+- **找回结果**：右上角「生成记录」显示当前项目最近 100 条任务。点结果编号可跳回仍在画布上的节点，打开大图可与父节点对比。
+
+下图从 U1.5 的历史节点 `n2` 开分支，再切换到 U1.6 Lite 准备编辑。节点标签表示当时使用的模型，底部选择器决定下一次请求使用的模型。
+
+![以 n2 为参考图，在新版提示词栏中准备编辑](docs/ui-light.jpg)
+
+<details>
+<summary>查看深色画布和节点检查器</summary>
+
+![深色画布中的分支与缩略地图](docs/ui-overview.jpg)
+
+![节点检查器中的提示词、参考图和父节点对比入口](docs/ui-inspector.jpg)
+
+</details>
 
 ## 渠道与协议
 
@@ -58,6 +74,8 @@
 - **Gemini**：比例（1:1 / 16:9 / 9:16 / 4:3 / 3:4 / 3:2 / 2:3 / 4:5 / 5:4 / 21:9，Nano Banana 2.1 等还支持 4:1 / 1:4 / 8:1 / 1:8）、分辨率 1K / 2K / 4K、输出格式、Google 搜索接地
 - **OpenAI Images**：尺寸（gpt-image-2 / 2.5 可填任意 16 倍数分辨率）、画质（含 xhigh / max）、背景、输出格式、内容审核
 
+![U1.6 Lite 参数面板：自定义尺寸、输出格式、水印、提示词润色和自修正](docs/ui-params.jpg)
+
 ## Key 与安全
 
 - **API Key 只存在浏览器 localStorage**，不写任何服务端文件，每个渠道各存一份。
@@ -71,15 +89,7 @@
 
 日常备份和恢复应在停服后整体复制目录，包含数据库、可能存在的 WAL 文件和图片。旧版程序只能识别原始 JSON，回退时请使用升级前的完整备份。密钥保存在浏览器中，数据库备份不包含密钥。删除项目会移动目录并在数据库内标记删除，手动恢复需同时还原目录及清除对应的 `projects.trashed` 标记。
 
-## 快速开始
-
-```bash
-npm install
-npm run build      # 构建前端到 dist/
-npm start          # 归档 API + 同源代理，自动开浏览器
-```
-
-打开后点右上角的接入设置，填对应渠道的 API Key 即可。
+## 本地开发
 
 ### 开发模式（热更新）
 
@@ -112,6 +122,8 @@ web/
     api.js                接口封装（/api/*）
     catalog.js            渠道与模型目录、参数表单定义
     theme.css             明暗双主题令牌 + 组件基元 + React Flow 覆盖
+    features/settings/    渠道配置、模型发现与导入导出
+    features/tasks/       项目生成记录与节点跳转
     components/
       Canvas.jsx          画布：React Flow + dagre 布局 + 位置持久化
       ImageNode.jsx       节点卡片（含生成中的占位卡）
@@ -124,10 +136,14 @@ web/
       TopBar.jsx          顶部两座浮岛
       ProjectSwitcher.jsx 项目切换 / 新建 / 改名 / 删除
       Toast.jsx           提示条
+lib/archive.js            SQLite 迁移、项目与节点、任务记录
+lib/provider-settings.js  渠道校验与版本冲突处理
+shared/providers.mjs      前后端共用的模型与协议定义
 lib/providers.js          协议适配层：五种协议 → 统一返回
-serve.js                  本地服务：dist/ + /api 归档 + /v1 代理
+serve.js                  Fastify 服务：dist/ + /api 归档 + /v1 代理
 proxy.js                  纯 CORS 代理（供双击静态文件场景）
-tests/providers.test.js   协议适配测试
+tests/                    归档、协议与服务端测试
+e2e/                      Playwright 浏览器测试
 vite.config.mjs           Vite 配置（root=web，outDir=../dist，dev 代理）
 docs/                     README 截图
 output/                   生成图片归档（已 gitignore）
