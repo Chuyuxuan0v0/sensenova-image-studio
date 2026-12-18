@@ -243,7 +243,7 @@ export default function ProjectSwitcher() {
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="pill max-w-[240px] px-3 py-1.5 text-[15px] font-medium"
+        className="pill max-w-[min(240px,calc(100vw-218px))] px-3 py-1.5 text-[15px] font-medium sm:max-w-[min(240px,calc(100vw-490px))]"
       >
         <FolderSimple size={14} weight="light" className="shrink-0 text-accent" />
         <span className="truncate text-ink">{current?.name || '选择项目'}</span>
@@ -258,7 +258,7 @@ export default function ProjectSwitcher() {
         <div
           role="menu"
           aria-label="项目列表"
-          className="animate-rise absolute left-0 top-[calc(100%+10px)] z-40 w-[320px] origin-top-left"
+          className="animate-rise absolute left-0 top-[calc(100%+10px)] z-40 w-[min(320px,calc(100vw-48px))] origin-top-left"
         >
           <div className="shell">
             <div className="core-solid overflow-hidden">

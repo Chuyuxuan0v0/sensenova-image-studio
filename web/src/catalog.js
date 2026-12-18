@@ -8,6 +8,8 @@
 
 /** 单次生成可带的参考图上限：与上游（Nano Banana）一致，超出会被直接拒绝 */
 export const MAX_REF_IMAGES = 14;
+export const U16 = 'sensenova-u1.6-lite';
+export const refLimit = (protocol, id) => (protocol === 'sensenova' && id === U16 ? 5 : MAX_REF_IMAGES);
 
 /**
  * UI 侧「一次生成出几张」的产品上限（成本考虑）。
@@ -81,7 +83,10 @@ export const CHANNELS = [
     keyPlaceholder: 'sk-...',
     keyUrl: 'https://platform.sensenova.cn/console/keys',
     note: '商汤官方',
-    models: [{ id: 'sensenova-u1.5-lite', name: 'U1.5 Lite', desc: '文生图 / 图片编辑' }],
+    models: [
+      { id: U16, name: 'U1.6 Lite', desc: '文生图 / 最多 5 张参考图 · 自修正' },
+      { id: 'sensenova-u1.5-lite', name: 'U1.5 Lite', desc: '文生图 / 图片编辑' },
+    ],
   },
   {
     id: 'google',
@@ -143,7 +148,9 @@ export const CHANNELS = [
   },
 ];
 
-export const channelById = (id) => CHANNELS.find((c) => c.id === id) || null;
+export function modelsForProtocol(protocol) {
+  return CHANNELS.find((c) => c.protocol === protocol)?.models || [];
+}
 export const modelById = (channel, modelId) => channel?.models?.find((m) => m.id === modelId) || null;
 
 /* ------------------------------------------------------------------ 参数表单 */
@@ -310,19 +317,31 @@ export const DEFAULT_PARAMS = {
 };
 
 /** 只保留该协议真正支持的参数，避免把别家的字段发给上游 */
-export function sanitizeParams(protocol, params) {
-  const schema = PARAM_SCHEMA[protocol] || [];
+export function sanitizeParams(protocol, params, modelId) {
+  const schema = fieldsFor(protocol, modelId);
   const allowed = new Set(schema.map((f) => f.key));
   const out = {};
   for (const [k, v] of Object.entries(params || {})) {
     if (allowed.has(k) && v !== undefined && v !== null && v !== '') out[k] = v;
   }
+  if (protocol === 'sensenova' && modelId === U16) {
+    out.n = 1;
+    out.self_correction = params?.self_correction !== false;
+  }
+  if (protocol === 'openai-images' && !allowsMax(modelId) && ['max', 'xhigh'].includes(out.quality))
+    out.quality = 'auto';
+  if (
+    protocol.startsWith('gemini') &&
+    !NANO_BANANA_MODELS.find((m) => m.id === modelId)?.extendedRatios &&
+    RATIOS.some((r) => r.extended && r.v === out.aspect_ratio)
+  )
+    delete out.aspect_ratio;
   return out;
 }
 
 /** 侧栏与检查器里展示用的参数摘要 */
 export function describeParams(protocol, params) {
-  const schema = PARAM_SCHEMA[protocol] || [];
+  const schema = fieldsFor(protocol, params?.self_correction !== undefined ? U16 : undefined);
   const rows = [];
   for (const field of schema) {
     const raw = params?.[field.key];
@@ -358,6 +377,7 @@ export function shortParamTag(protocol, params) {
 
 /** 模型 ID 的短显示名，节点卡片 / 检查器 / 选择器共用 */
 const MODEL_LABEL = {
+  [U16]: 'U1.6 Lite',
   'sensenova-u1.5-lite': 'U1.5 Lite',
   'gemini-nano-banana-2.1': 'NB 2.1',
   'gemini-3.1-flash-image': 'NB 2',
@@ -373,3 +393,30 @@ const MODEL_LABEL = {
 };
 
 export const modelLabel = (id) => (id ? MODEL_LABEL[id] || id : null);
+
+const allowsMax = (id) => !GPT_IMAGE_MODELS.some((m) => m.id === id) || id.startsWith('gpt-image-2.5-');
+export function fieldsFor(protocol, modelId) {
+  const fields = PARAM_SCHEMA[protocol] || [];
+  if (protocol === 'sensenova' && modelId === U16) {
+    return fields.map((field) => {
+      if (field.key === 'size') return { ...field, custom: true, hint: '宽高 512 至 4096，32 的倍数' };
+      if (field.key === 'n')
+        return { key: 'self_correction', label: '自修正', type: 'toggle', desc: '提升图片文字准确性及整体画质' };
+      return field;
+    });
+  }
+  if (protocol === 'openai-images' && !allowsMax(modelId))
+    return fields.map((field) =>
+      field.key === 'quality' ? { ...field, hint: '', options: field.options.slice(0, 4) } : field,
+    );
+  return fields;
+}
+
+export function validSize(value, protocol, modelId) {
+  if (value === 'auto') return true;
+  if (!/^\d+x\d+$/.test(value)) return false;
+  const [w, h] = value.split('x').map(Number);
+  if (protocol === 'sensenova' && modelId === U16)
+    return [w, h].every((n) => n >= 512 && n <= 4096 && n % 32 === 0) && Math.max(w, h) <= 3 * Math.min(w, h);
+  return [w, h].every((n) => n > 0 && n % 16 === 0);
+}

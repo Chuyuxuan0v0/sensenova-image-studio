@@ -1,6 +1,8 @@
 import { FolderOpen, GearSix, Moon, Sun, TreeStructure } from '@phosphor-icons/react';
 import { useStore } from '../store.js';
 import ProjectSwitcher from './ProjectSwitcher.jsx';
+import TaskHistory from '../features/tasks/TaskHistory.jsx';
+import { channelOf, readiness } from '../features/settings/slice.js';
 
 /** 顶部两座浮岛：左品牌与项目，右工具 */
 export default function TopBar() {
@@ -12,7 +14,7 @@ export default function TopBar() {
   const channelConfigs = useStore((s) => s.channelConfigs);
   const activeChannel = useStore((s) => s.activeChannel);
 
-  const hasKey = Boolean(channelConfigs[activeChannel]?.apiKey?.trim());
+  const missing = readiness(useStore(channelOf), channelConfigs[activeChannel]);
 
   const iconBtn =
     'grid size-8 place-items-center rounded-full text-ink-2 transition-all duration-300 ease-[var(--ease-spring)] hover:bg-shell hover:text-ink active:scale-95';
@@ -22,7 +24,7 @@ export default function TopBar() {
       <header className="pointer-events-none fixed left-3 top-3 z-30 sm:left-4 sm:top-4">
         <div className="shell pointer-events-auto">
           <div className="core blur-glass flex items-center gap-2 px-2.5 py-1.5">
-            <span className="grid size-7 shrink-0 place-items-center rounded-full bg-accent" aria-hidden>
+            <span className="hidden size-7 shrink-0 place-items-center rounded-full bg-accent sm:grid" aria-hidden>
               <span className="size-2.5 rounded-full bg-canvas" />
             </span>
             <div className="hidden min-w-0 pr-1 sm:block">
@@ -43,6 +45,7 @@ export default function TopBar() {
               <span className="font-mono tnum">{tree.length}</span>
               <span>节点</span>
             </span>
+            <TaskHistory className={iconBtn} />
 
             <button
               type="button"
@@ -62,8 +65,11 @@ export default function TopBar() {
               title="接入设置（API Key / Base URL）"
             >
               <GearSix size={15} weight="light" />
-              {!hasKey && (
-                <span className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-warn" title="当前渠道未配置 Key" />
+              {missing && (
+                <span
+                  className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-warn"
+                  title={'当前渠道缺少 ' + missing}
+                />
               )}
             </button>
 

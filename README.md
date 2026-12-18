@@ -17,10 +17,10 @@ The viewport is the canvas; everything else floats on top of it. UI labels are c
 | Area | Contents |
 |------|----------|
 | Top-left island | Brand and the **project switcher** (create / rename / delete) |
-| Top-right island | Node count, **light/dark toggle**, connection settings, `output/` link |
+| Top-right island | Node count, generation history, **light/dark toggle**, connection settings, `output/` link |
 | Canvas | React Flow time tree: draggable, zoomable, pannable nodes with a minimap. Drop an image onto the canvas to add it as a reference |
 | Bottom command bar | Prompt, model picker, parameter summary, count, generate (`Ctrl` / `⌘` + `Enter`) |
-| Right drawers | Generation parameters (per protocol), connection settings, node inspector |
+| Right drawers | Generation parameters (per model), node inspector |
 
 ![Dark theme](docs/ui-overview.jpg)
 
@@ -46,15 +46,15 @@ A channel is a protocol plus a base URL plus an API key; models hang off the cha
 | Relay · native Gemini | Gemini generateContent | yours | The relay passes Gemini's native endpoint through |
 | Relay · chat generation | OpenAI-compatible chat | yours | The relay exposes image models on `/chat/completions` |
 
-Pick a model in the UI, or type any id into "自定义模型 ID":
+Use the settings dialog to create, duplicate or disable channels. Each channel has its own model list, default model and key. Save and activate with "保存并使用". The model picker supports search and custom IDs. The browser remembers parameters per channel and model. Compatible OpenAI and Gemini endpoints can list models. Listing a model does not verify generation access. Copies and exports exclude keys. Imports create separate channels.
 
-- **SenseNova**: `sensenova-u1.5-lite`
+- **SenseNova**: `sensenova-u1.6-lite` (default on fresh installs), `sensenova-u1.5-lite`
 - **Nano Banana**: `gemini-nano-banana-2.1`, `gemini-3.1-flash-image`, `gemini-3.1-flash-lite-image`, `gemini-3-pro-image`, `gemini-2.5-flash-image`
 - **GPT Image**: `gpt-image-2.5-sunburst`, `gpt-image-2.5-flare`, `gpt-image-2`, `gpt-image-1.5`, `gpt-image-1-mini`, `chatgpt-image-latest`
 
 The parameter drawer swaps its form per protocol:
 
-- **SenseNova**: size, output format, response format, watermark, prompt extension, count
+- **SenseNova**: size, output format, response format, watermark and prompt extension. U1.6 Lite enables self-correction by default. It generates one image per call and accepts one to five references for edits. Choose `auto` or `WIDTHxHEIGHT` with both dimensions divisible by 32, between 512 and 4096 inclusive, and at most a 3:1 aspect ratio.
 - **Gemini**: aspect ratio (1:1 / 16:9 / 9:16 / 4:3 / 3:4 / 3:2 / 2:3 / 4:5 / 5:4 / 21:9, plus 4:1 / 1:4 / 8:1 / 1:8 on Nano Banana 2.1 and friends), 1K / 2K / 4K, output format, Google Search grounding
 - **OpenAI Images**: size (gpt-image-2 / 2.5 accept any multiple-of-16 resolution), quality (including xhigh / max), background, output format, moderation
 
@@ -64,6 +64,12 @@ The parameter drawer swaps its form per protocol:
 - Generation requests are issued by the **local server** (`POST /api/projects/<pid>/generate`); the key is forwarded to the upstream from memory only. That sidesteps OpenAI's lack of CORS and the variety of relay URLs, and lets the server archive the result directly.
 - The server binds to `127.0.0.1` by default so it never becomes an open proxy on your network. Override with the `HOST` environment variable if you really need to.
 - Base URLs must be `http` or `https`.
+
+## Archive migration and backup
+
+Use Node.js 22.13 or later, preferably Node 24. Stop the server and copy the entire `output/` directory before upgrading. The first launch imports projects and nodes into `output/studio.db`. Original JSON files stay as snapshots and receive no further writes. Images remain in project folders. Older root-level images are copied into `projects/p1/`.
+
+Stop the server before backing up or restoring the whole directory, including any WAL files. Use the pre-upgrade backup when rolling back to JSON-based versions. Backups exclude browser keys. Project deletion moves the directory to trash and marks the project in SQLite. Manual recovery requires restoring the directory and clearing `projects.trashed` for that project.
 
 ## Quick start
 
@@ -87,8 +93,12 @@ Use `npm run dev` while iterating on the frontend. Changes to `serve.js` or `lib
 ### Tests
 
 ```bash
+npm run check      # format, lint, typecheck, offline tests and build
+npm run test:e2e   # after building, use Chrome or installed Playwright Chromium
 npm test           # node --test: checks request construction and response parsing per protocol against a local fake upstream
 ```
+
+The optional `npm run verify:sensenova` performs one real generation and one edit in a temporary archive. This consumes quota. Provide `SENSENOVA_API_KEY` or use the hidden terminal prompt. Automated tests never run it.
 
 ## Project structure
 
@@ -121,8 +131,8 @@ tests/providers.test.js   protocol adapter tests
 vite.config.mjs           Vite config (root=web, outDir=../dist, dev proxy)
 docs/                     README screenshots
 output/                   archived images (gitignored)
-  projects.json           project index
-  projects/<pid>/         per-project tree.json and images
+  studio.db               SQLite projects, nodes, tasks and non-secret profiles
+  projects/<pid>/         per-project images and legacy JSON snapshots
   .trash/                 deleted projects (restore by hand)
 ```
 
@@ -130,12 +140,15 @@ output/                   archived images (gitignored)
 
 | Endpoint | Description |
 |----------|-------------|
+| `GET /api/projects/<pid>/tasks` | Latest 100 tasks and result node IDs |
+| `GET /api/providers`, `PUT /api/providers` | Versioned settings excluding keys, returns 409 on conflict |
+| `POST /api/providers/models` | List models on compatible endpoints |
 | `GET /api/health` | Health check; returns the supported protocols and the bound host |
 | `GET /api/projects` | List projects with node counts and cover images |
 | `POST /api/projects` | Create a project. Body: `{name, note}` |
 | `PATCH /api/projects/<pid>` | Rename / update a project. Body: `{name?, note?}` |
 | `DELETE /api/projects/<pid>` | Move a project directory to `output/.trash/` (the last project cannot be deleted) |
-| `POST /api/projects/<pid>/generate` | **Generate and archive**. Body: `{protocol, baseUrl, apiKey, model, prompt, refs, params, parentId}`; `refs` accepts `{nodeId}` / `{dataUrl}` / `{url}`, up to 14 |
+| `POST /api/projects/<pid>/generate` | **Generate and archive**. Body: `{protocol, baseUrl, apiKey, model, prompt, refs, params, parentId}`; `refs` accepts `{nodeId}` / `{dataUrl}` / `{url}`, up to 14, or 5 for U1.6 Lite |
 | `POST /api/projects/<pid>/save` | Archive an image you already have. Body: `{mode, prompt, params, parentId, imageBase64 \| imageUrl}` |
 | `GET /api/projects/<pid>/tree` | Return that project's nodes (its time tree index) |
 | `GET /api/projects/<pid>/image/<id>` | Return a node's image (served locally, so it never expires with the CDN) |

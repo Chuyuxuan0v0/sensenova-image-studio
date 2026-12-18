@@ -1,5 +1,6 @@
 *.md
 package-lock.json
+pnpm-lock.yaml
 dist/
 output/
 .verify/

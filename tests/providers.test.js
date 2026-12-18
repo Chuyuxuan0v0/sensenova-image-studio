@@ -58,6 +58,10 @@ function startUpstream(handler) {
         res.writeHead(404);
         return res.end('no route');
       }
+      if (Buffer.isBuffer(out.body)) {
+        res.writeHead(out.status || 200, { 'Content-Type': out.mimeType });
+        return res.end(out.body);
+      }
       res.writeHead(out.status || 200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(out.body));
     });
@@ -72,6 +76,130 @@ function startUpstream(handler) {
 const image = (mimeType = 'image/png') => ({ buffer: PNG, mimeType });
 
 // ------------------------------------------------------------ SenseNova
+
+const u16Request = (up) => ({
+  protocol: 'sensenova',
+  baseUrl: up.base + '/v1',
+  apiKey: 'sk-test',
+  model: 'sensenova-u1.6-lite',
+  prompt: 'a vase',
+});
+
+test('sensenova U1.6 文生图：显式默认值、实际尺寸与用量', async (t) => {
+  const usage = { input_tokens: 23, output_tokens: 101, total_tokens: 124 };
+  const up = await startUpstream(() => ({
+    body: { data: [{ b64_json: PNG_B64, size: '2048x2048' }], usage },
+  }));
+  t.after(() => up.server.close());
+  const out = await providers.generate(u16Request(up));
+  assert.equal(up.requests.length, 1);
+  const req = up.requests[0];
+  assert.equal(req.method, 'POST');
+  assert.equal(req.url, '/v1/images/generations');
+  assert.equal(req.headers.authorization, 'Bearer sk-test');
+  assert.equal(req.headers['content-type'], 'application/json');
+  assert.deepEqual(req.json, {
+    model: 'sensenova-u1.6-lite',
+    prompt: 'a vase',
+    n: 1,
+    size: 'auto',
+    response_format: 'b64_json',
+    output_format: 'png',
+    watermark: true,
+    prompt_extend: true,
+    self_correction: true,
+  });
+  assert.deepEqual(out.images, [{ buffer: PNG, mimeType: 'image/png', size: '2048x2048' }]);
+  assert.equal(out.size, '2048x2048');
+  assert.deepEqual(out.usage, usage);
+});
+
+test('sensenova U1.6 编辑：5 张完整参考图、显式关闭开关与 URL 下载', async (t) => {
+  const up = await startUpstream(({ url }) => {
+    if (url === '/result.webp') return { body: WEBP, mimeType: 'image/webp' };
+    return { body: { data: [{ url: up.base + '/result.webp' }], size: '2720x1536' } };
+  });
+  t.after(() => up.server.close());
+  const images = [
+    image(),
+    { buffer: JPEG, mimeType: 'image/jpeg' },
+    { buffer: WEBP, mimeType: 'image/webp' },
+    image(),
+    image(),
+  ];
+  const params = {
+    n: 1,
+    size: '2720x1536',
+    output_format: 'webp',
+    response_format: 'url',
+    watermark: false,
+    prompt_extend: false,
+    self_correction: false,
+  };
+  const out = await providers.generate({ ...u16Request(up), images, params });
+  assert.equal(up.requests.length, 2);
+  const [req, download] = up.requests;
+  assert.equal(req.method, 'POST');
+  assert.equal(req.url, '/v1/images/edits');
+  assert.equal(req.headers['content-type'], 'application/json');
+  assert.deepEqual(req.json, {
+    model: 'sensenova-u1.6-lite',
+    prompt: 'a vase',
+    ...params,
+    images: images.map(({ mimeType, buffer }) => ({
+      image_url: `data:${mimeType};base64,${buffer.toString('base64')}`,
+    })),
+  });
+  assert.equal(download.method, 'GET');
+  assert.equal(download.url, '/result.webp');
+  assert.equal(download.headers.authorization, undefined);
+  assert.deepEqual(out.images, [{ buffer: WEBP, mimeType: 'image/webp', size: '2720x1536' }]);
+});
+
+test('sensenova U1.6 支持宽高和比例边界，以及 1 张参考图', async (t) => {
+  const up = await startUpstream(() => ({ body: { data: [{ b64_json: JPEG_B64 }] } }));
+  t.after(() => up.server.close());
+  for (const size of ['512x1536', '1536x512', '4096x4096', '1568x1056']) {
+    const params = { size, output_format: 'jpeg', self_correction: false };
+    await providers.generate({ ...u16Request(up), images: [image()], params });
+    const req = up.requests.at(-1);
+    assert.equal(req.url, '/v1/images/edits');
+    assert.equal(req.json.size, size);
+    assert.equal(req.json.output_format, 'jpeg');
+    assert.equal(req.json.self_correction, false);
+    assert.equal(req.json.prompt_extend, true);
+  }
+});
+
+test('sensenova U1.6 拒绝数量、参考图和参数越界，不发上游请求', async (t) => {
+  const up = await startUpstream(() => ({ body: { data: [{ b64_json: PNG_B64 }] } }));
+  t.after(() => up.server.close());
+  const request = u16Request(up);
+  await assert.rejects(providers.generate({ ...request, images: Array(6).fill(image()) }), {
+    name: 'ProviderError',
+    status: 400,
+    message: /最多 5 张/,
+  });
+  const invalid = {
+    n: [0, 2, 1.5, '2'],
+    size: ['', '512X512', '512x512px', '480x512', '4096x4128', '513x512', '512x513', '512x1568', '1568x512'],
+    output_format: ['jpg'],
+    response_format: ['base64'],
+    watermark: ['false'],
+    prompt_extend: [0],
+    self_correction: [null],
+  };
+  for (const [key, values] of Object.entries(invalid)) {
+    for (const value of values) {
+      await assert.rejects(providers.generate({ ...request, params: { [key]: value } }), {
+        name: 'ProviderError',
+        status: 400,
+        message: new RegExp(key),
+      });
+    }
+  }
+  assert.equal(up.requests.length, 0);
+});
 
 test('sensenova 文生图：路径、鉴权、参数与 b64 解析', async () => {
   const up = await startUpstream(() => ({ body: { data: [{ b64_json: PNG_B64 }] } }));
@@ -98,20 +226,34 @@ test('sensenova 文生图：路径、鉴权、参数与 b64 解析', async () =>
   }
 });
 
-test('sensenova 图片编辑：走 /images/edits 且参考图转成 data URL', async () => {
-  const up = await startUpstream(() => ({ body: { data: [{ b64_json: PNG_B64 }] } }));
+test('sensenova U1.5 编辑：保留多图请求、逐图尺寸和完整参考图', async () => {
+  const up = await startUpstream(() => ({
+    body: {
+      data: [
+        { b64_json: JPEG_B64, size: '1536x2720' },
+        { b64_json: JPEG_B64, size: '2048x2048' },
+      ],
+    },
+  }));
   try {
-    await providers.generate({
+    const out = await providers.generate({
       protocol: 'sensenova',
       baseUrl: up.base + '/v1',
       apiKey: 'sk-test',
       model: 'sensenova-u1.5-lite',
       prompt: 'make it snowy',
-      images: [image('image/jpeg')],
-      params: { size: 'auto', output_format: 'jpeg' },
+      images: Array(6).fill(image('image/jpeg')),
+      params: { size: 'auto', output_format: 'jpeg', n: 2, self_correction: true },
     });
     const req = up.requests[0];
     assert.equal(req.url, '/v1/images/edits');
+    assert.equal(req.json.images.length, 6);
+    assert.equal(req.json.n, 2);
+    assert.deepEqual(
+      out.images.map((img) => img.size),
+      ['1536x2720', '2048x2048'],
+    );
+    assert.equal('self_correction' in req.json, false);
     assert.match(req.json.images[0].image_url, /^data:image\/jpeg;base64,/);
     assert.equal(req.json.output_format, 'jpeg', '编辑接口同样要带 output_format（真实上游已验证）');
   } finally {
@@ -570,7 +712,7 @@ test('端到端：/api/projects/<pid>/generate 生成并归档，参考图按 no
     assert.match(bad.json.error.message, /model not found/);
     assert.equal(bad.json.error.upstream.status, 404);
   } finally {
-    server.close();
+    await new Promise((resolve) => server.close(resolve));
     up.server.close();
     fs.rmSync(outDir, { recursive: true, force: true });
     delete process.env.SENSENOVA_OUT_DIR;
@@ -606,7 +748,7 @@ test('端到端：大参考图（8MB data URL）能通过请求体上限', async
     const req = up.requests[0];
     assert.ok(req.json.images[0].image_url.length > 8 * 1024 * 1024, '参考图应完整送达上游');
   } finally {
-    server.close();
+    await new Promise((resolve) => server.close(resolve));
     up.server.close();
     fs.rmSync(outDir, { recursive: true, force: true });
     delete process.env.SENSENOVA_OUT_DIR;

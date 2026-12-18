@@ -1,6 +1,14 @@
 import { create } from 'zustand';
 import * as api from './api.js';
-import { CHANNELS, channelById, DEFAULT_PARAMS, MAX_REF_IMAGES, sanitizeParams } from './catalog.js';
+import { sanitizeParams, validSize, U16 } from './catalog.js';
+import {
+  settingsSlice,
+  referenceLimit,
+  selectedModel,
+  channelOf,
+  currentParams,
+  resolveParams,
+} from './features/settings/slice.js';
 
 const read = (key, fallback) => {
   try {
@@ -21,31 +29,6 @@ const write = (key, value) => {
 const systemTheme = () =>
   typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
 
-/** 旧版本把配置存在 sn.* 下，这里搬到新的渠道结构，避免老用户丢 Key */
-function migrateLegacy() {
-  const legacyKey =
-    read('sn.apiKey', '') ||
-    (() => {
-      try {
-        const raw = localStorage.getItem('sn.apiKey');
-        return raw ? JSON.parse(raw) : '';
-      } catch {
-        return '';
-      }
-    })();
-  if (!legacyKey) return null;
-  return { apiKey: legacyKey };
-}
-
-const legacy = migrateLegacy();
-
-const defaultModelByChannel = Object.fromEntries(CHANNELS.map((c) => [c.id, c.models[0]?.id || '']));
-
-const initialConfigs = read('channelConfigs', {});
-if (legacy?.apiKey && !initialConfigs.sensenova?.apiKey) {
-  initialConfigs.sensenova = { ...(initialConfigs.sensenova || {}), apiKey: legacy.apiKey };
-}
-
 function applyTheme(theme) {
   if (typeof document === 'undefined') return;
   document.documentElement.dataset.theme = theme;
@@ -54,16 +37,13 @@ function applyTheme(theme) {
 let toastTimer = null;
 
 /** 参考图还能再放几张（上限与上游单次请求一致） */
-const refRoom = (state) => Math.max(0, MAX_REF_IMAGES - state.refs.length);
-const refLimitToast = () => `参考图最多 ${MAX_REF_IMAGES} 张，先移除一张再加`;
+const refRoom = (state) => Math.max(0, referenceLimit(state) - state.refs.length);
+const refLimitToast = (state) => `参考图最多 ${referenceLimit(state)} 张，先移除一张再加`;
 
 export const useStore = create((set, get) => ({
   // ---- 持久化的偏好 ----
   theme: read('theme', systemTheme()),
-  channelConfigs: initialConfigs, // { [channelId]: { apiKey, baseUrl, customModel } }
-  modelByChannel: { ...defaultModelByChannel, ...read('modelByChannel', {}) },
-  params: { ...DEFAULT_PARAMS, ...read('params', {}) },
-  activeChannel: read('activeChannel', 'sensenova'),
+  ...settingsSlice(set, get, read, write),
   projectId: read('projectId', null),
 
   // ---- 会话状态 ----
@@ -103,40 +83,11 @@ export const useStore = create((set, get) => ({
 
   // ---- 面板 ----
   setParamsOpen: (paramsOpen) => set({ paramsOpen, settingsOpen: false }),
-  setSettingsOpen: (settingsOpen) => set({ settingsOpen, paramsOpen: false }),
+
   openLightbox: (nodeId, compare = false) => set({ lightbox: { nodeId, compare } }),
   closeLightbox: () => set({ lightbox: null }),
   relayout: () => set((s) => ({ relayoutNonce: s.relayoutNonce + 1 })),
   focusPrompt: () => set((s) => ({ focusNonce: s.focusNonce + 1 })),
-
-  // ---- 渠道与模型 ----
-  setActiveChannel: (activeChannel) => {
-    write('activeChannel', activeChannel);
-    set({ activeChannel, error: null });
-  },
-  setModel: (channelId, modelId) => {
-    const modelByChannel = { ...get().modelByChannel, [channelId]: modelId };
-    write('modelByChannel', modelByChannel);
-    set({ modelByChannel });
-  },
-  setChannelConfig: (channelId, patch) => {
-    const channelConfigs = {
-      ...get().channelConfigs,
-      [channelId]: { ...(get().channelConfigs[channelId] || {}), ...patch },
-    };
-    write('channelConfigs', channelConfigs);
-    set({ channelConfigs });
-  },
-  setParam: (protocol, key, value) => {
-    const params = { ...get().params, [protocol]: { ...(get().params[protocol] || {}), [key]: value } };
-    write('params', params);
-    set({ params });
-  },
-  resetParams: (protocol) => {
-    const params = { ...get().params, [protocol]: { ...DEFAULT_PARAMS[protocol] } };
-    write('params', params);
-    set({ params });
-  },
 
   // ---- 项目 ----
   loadProjects: async () => {
@@ -260,7 +211,7 @@ export const useStore = create((set, get) => ({
       return;
     }
     if (!refRoom(get())) {
-      get().setToast(refLimitToast());
+      get().setToast(refLimitToast(get()));
       return;
     }
     set((s) => ({
@@ -278,7 +229,7 @@ export const useStore = create((set, get) => ({
   addRefFromUrl: (url) => {
     if (!url.trim()) return;
     if (!refRoom(get())) {
-      get().setToast(refLimitToast());
+      get().setToast(refLimitToast(get()));
       return;
     }
     set((s) => ({
@@ -298,7 +249,7 @@ export const useStore = create((set, get) => ({
     if (!files.length) return;
     const room = refRoom(get());
     if (!room) {
-      get().setToast(refLimitToast());
+      get().setToast(refLimitToast(get()));
       return;
     }
     // 超出上限的部分明确告知用户，不静默丢弃
@@ -327,7 +278,7 @@ export const useStore = create((set, get) => ({
       };
       reader.readAsDataURL(file);
     });
-    if (dropped) get().setToast(`参考图最多 ${MAX_REF_IMAGES} 张，已忽略 ${dropped} 张`);
+    if (dropped) get().setToast(`参考图最多 ${referenceLimit(get())} 张，已忽略 ${dropped} 张`);
   },
   removeRef: (id) => set((s) => ({ refs: s.refs.filter((r) => r.id !== id) })),
   clearRefs: () => set({ refs: [] }),
@@ -343,25 +294,7 @@ export const useStore = create((set, get) => ({
       inspectorOpen: true,
       error: null,
     };
-    // 尽量沿用该节点当时的模型，找不到就保持当前选择
-    if (node.protocol) {
-      const channel = CHANNELS.find((c) => c.protocol === node.protocol && (!node.provider || c.id === node.provider));
-      if (channel) {
-        patch.activeChannel = channel.id;
-        write('activeChannel', channel.id);
-        const known = channel.models.some((m) => m.id === node.model);
-        if (known) {
-          patch.modelByChannel = { ...get().modelByChannel, [channel.id]: node.model };
-          write('modelByChannel', patch.modelByChannel);
-        } else if (node.model) {
-          patch.channelConfigs = {
-            ...get().channelConfigs,
-            [channel.id]: { ...(get().channelConfigs[channel.id] || {}), customModel: node.model },
-          };
-          write('channelConfigs', patch.channelConfigs);
-        }
-      }
-    }
+    get().restoreNode(node, false);
     set(patch);
     get().setToast(`已基于节点 ${node.id} 开分支`);
     get().focusPrompt();
@@ -370,12 +303,9 @@ export const useStore = create((set, get) => ({
   /** 复用节点的 prompt 与参数，做一次新的文生图 */
   reuse: (node) => {
     const patch = { prompt: node.prompt || '', refs: [], error: null, selectedId: node.id, inspectorOpen: true };
-    if (node.protocol && node.params) {
-      patch.params = { ...get().params, [node.protocol]: { ...DEFAULT_PARAMS[node.protocol], ...node.params } };
-      write('params', patch.params);
-    }
+    const restored = get().restoreNode(node, true);
     set(patch);
-    get().setToast(`已复用节点 ${node.id} 的 prompt 与参数`);
+    get().setToast(restored ? '已复用提示词与参数' : '原渠道不可用，仅复用提示词');
     get().focusPrompt();
   },
 
@@ -384,26 +314,42 @@ export const useStore = create((set, get) => ({
   // ---- 生成 ----
   run: async () => {
     const s = get();
-    const channel = channelById(s.activeChannel);
+    if (s.running) return;
+    const channel = channelOf(s);
     if (!channel) return set({ error: '请先选择一个渠道。' });
     const cfg = s.channelConfigs[channel.id] || {};
-    const modelId = (cfg.customModel || '').trim() || s.modelByChannel[channel.id] || channel.models[0]?.id;
+    const modelId = selectedModel(s);
+    const limit = referenceLimit(s);
+    if (s.refs.length > limit) return set({ error: '当前模型最多支持 ' + limit + ' 张参考图，请移除多余图片。' });
     const baseUrl = (cfg.baseUrl || '').trim() || channel.baseUrl;
 
     if (!s.projectId) return set({ error: '请先在左上角选择或创建一个项目。' });
     if (!cfg.apiKey?.trim()) {
-      set({ error: `还没有填写「${channel.name}」的 API Key。`, settingsOpen: true, paramsOpen: false });
+      set({
+        error: `还没有填写「${channel.name}」的 API Key。`,
+        settingsOpen: true,
+        settingsChannelId: channel.id,
+        paramsOpen: false,
+      });
       return;
     }
     if (!baseUrl) {
-      set({ error: `「${channel.name}」需要先填写 Base URL。`, settingsOpen: true, paramsOpen: false });
+      set({
+        error: `「${channel.name}」需要先填写 Base URL。`,
+        settingsOpen: true,
+        settingsChannelId: channel.id,
+        paramsOpen: false,
+      });
       return;
     }
     const prompt = s.prompt.trim();
     if (!prompt) return set({ error: 'Prompt 不能为空。' });
 
     const protocol = channel.protocol;
-    const params = sanitizeParams(protocol, { ...DEFAULT_PARAMS[protocol], ...(s.params[protocol] || {}) });
+    const params = sanitizeParams(protocol, resolveParams(protocol, modelId, currentParams(s)), modelId);
+    if ((modelId === U16 || protocol === 'openai-images') && !validSize(params.size, protocol, modelId)) {
+      return set({ error: '自定义尺寸不符合模型要求，请调整宽高。', paramsOpen: true });
+    }
     const refsPayload = s.refs.map((r) =>
       r.kind === 'node' ? { nodeId: r.nodeId } : r.kind === 'upload' ? { dataUrl: r.dataUrl } : { url: r.url },
     );
@@ -429,11 +375,11 @@ export const useStore = create((set, get) => ({
         params,
         parentId,
       });
-      const stillHere = get().projectId === s.projectId;
+      await api.cancelArchiveQueries(s.projectId);
       await get().loadTree();
       await get().loadProjects();
       set((st) => ({ pending: st.pending.filter((p) => p.id !== tempId) }));
-      if (stillHere) {
+      if (get().projectId === s.projectId) {
         set({ selectedId: res.nodes?.[0]?.id || null, inspectorOpen: true });
         get().setToast(`已归档 ${res.nodes.length} 个节点 · ${(res.elapsedMs / 1000).toFixed(1)}s`);
       } else {
@@ -458,8 +404,12 @@ function formatError(e) {
 }
 
 /** 启动：应用主题 + 拉项目与树 */
-export async function bootstrap() {
+let boot;
+export function bootstrap() {
+  return (boot ??= initialize());
+}
+async function initialize() {
   applyTheme(useStore.getState().theme);
-  await useStore.getState().loadProjects();
+  await Promise.all([useStore.getState().loadProviders(), useStore.getState().loadProjects()]);
   await useStore.getState().loadTree();
 }

@@ -208,6 +208,7 @@ export default function Inspector() {
 
             <dl className="mt-4">
               <Row k="模型" v={modelLabel(node.model) || node.model || 'U1.5 Lite'} />
+              {node.size && <Row k="实际尺寸" v={String(node.size).replace('x', '×')} />}
               <Row k="渠道" v={node.provider || (protocol === 'sensenova' ? 'sensenova' : null)} />
               {rows.map(([k, v]) => (
                 <Row key={k} k={k} v={v} />

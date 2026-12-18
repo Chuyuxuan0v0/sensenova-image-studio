@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { CaretDown, Check, Key, X } from '@phosphor-icons/react';
+import { CaretDown, Check, Key, X, MagnifyingGlass, Plus } from '@phosphor-icons/react';
+import { channelOf, readiness } from '../features/settings/slice.js';
 import { useStore } from '../store.js';
-import { CHANNELS, PROTOCOL_INFO, channelById, modelLabel } from '../catalog.js';
+import { PROTOCOL_INFO, modelLabel } from '../catalog.js';
 
 /**
  * 模型选择器：从命令栏弹出。
@@ -9,17 +10,40 @@ import { CHANNELS, PROTOCOL_INFO, channelById, modelLabel } from '../catalog.js'
  */
 export default function ModelPicker({ onClose }) {
   const activeChannel = useStore((s) => s.activeChannel);
-  const setActiveChannel = useStore((s) => s.setActiveChannel);
+  const selectModel = useStore((s) => s.selectModel);
+  const channels = useStore((s) => s.channels).filter((c) => !c.disabled);
   const modelByChannel = useStore((s) => s.modelByChannel);
-  const setModel = useStore((s) => s.setModel);
+
   const channelConfigs = useStore((s) => s.channelConfigs);
-  const setChannelConfig = useStore((s) => s.setChannelConfig);
+
   const setSettingsOpen = useStore((s) => s.setSettingsOpen);
 
   const [tab, setTab] = useState(activeChannel);
-  const channel = channelById(tab) || CHANNELS[0];
-  const cfg = channelConfigs[channel.id] || {};
+  const [search, setSearch] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const channel = channels.find((c) => c.id === tab) || channels[0];
+
   const currentModel = modelByChannel[channel.id] || channel.models[0]?.id;
+  const query = search.trim().toLowerCase();
+  const matches = channel.models.filter((m) => [m.id, m.name].some((text) => text.toLowerCase().includes(query)));
+  const canAdd = search.trim() && !channel.models.some((m) => m.id === search.trim());
+  async function addModel() {
+    const model = search.trim();
+    if (!canAdd || saving) return;
+    setSaving(true);
+    try {
+      const cfg = channelConfigs[channel.id];
+      await useStore
+        .getState()
+        .saveProvider(channel.id, { ...cfg, customModels: [...cfg.customModels, model] }, model, true);
+      onClose();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
   const ref = useRef(null);
 
   useEffect(() => {
@@ -37,7 +61,7 @@ export default function ModelPicker({ onClose }) {
     };
   }, [onClose]);
 
-  const hasKey = (id) => Boolean(channelConfigs[id]?.apiKey?.trim());
+  const ready = (c) => !readiness(c, channelConfigs[c.id]);
 
   return (
     <div
@@ -47,10 +71,9 @@ export default function ModelPicker({ onClose }) {
       className="animate-rise absolute bottom-[calc(100%+14px)] left-0 z-40 w-[min(92vw,560px)] origin-bottom-left"
     >
       <div className="shell">
-        <div className="core-solid overflow-hidden">
+        <div className="core-solid max-h-[calc(100dvh-205px)] overflow-y-auto">
           <div className="flex items-center gap-2 border-b border-hairline px-4 py-3">
             <span className="text-[15px] font-semibold text-ink">选择模型</span>
-            <span className="text-[14px] text-ink-3">渠道决定用哪套协议与 Key</span>
             <button
               type="button"
               onClick={onClose}
@@ -62,26 +85,31 @@ export default function ModelPicker({ onClose }) {
           </div>
 
           {/* 渠道 */}
-          <div className="flex flex-wrap gap-1.5 border-b border-hairline px-3 py-2.5">
-            {CHANNELS.map((c) => {
+          <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto border-b border-hairline px-3 py-2.5">
+            {channels.map((c) => {
               const active = c.id === tab;
               return (
                 <button
                   key={c.id}
                   type="button"
-                  onClick={() => setTab(c.id)}
+                  disabled={saving}
+                  onClick={() => {
+                    setTab(c.id);
+                    setSearch('');
+                    setError('');
+                  }}
                   className={[
-                    'flex shrink-0 items-center gap-2 rounded-full border px-3 py-1.5 text-[14.5px] transition-all duration-300 ease-[var(--ease-spring)]',
+                    'flex max-w-full shrink-0 items-center gap-2 rounded-full border px-3 py-1.5 text-[14.5px] transition-all duration-300 ease-[var(--ease-spring)]',
                     active
                       ? 'border-accent/50 bg-accent-soft text-ink'
                       : 'border-hairline text-ink-2 hover:border-hairline-2 hover:text-ink',
                   ].join(' ')}
                 >
                   <span className="font-mono text-[12.5px] font-semibold tracking-wider text-ink-3">{c.badge}</span>
-                  <span className="font-medium">{c.name}</span>
+                  <span className="truncate font-medium">{c.name}</span>
                   <span
-                    className={`size-1.5 rounded-full ${hasKey(c.id) ? 'bg-ok' : 'bg-warn'}`}
-                    title={hasKey(c.id) ? '已配置 Key' : '未配置 Key'}
+                    className={`size-1.5 rounded-full ${ready(c) ? 'bg-ok' : 'bg-warn'}`}
+                    title={ready(c) ? '已配置' : '缺少 ' + readiness(c, channelConfigs[c.id])}
                   />
                 </button>
               );
@@ -89,17 +117,47 @@ export default function ModelPicker({ onClose }) {
           </div>
 
           {/* 模型 */}
+          <div className="mx-3 mt-2 flex items-center gap-2 rounded-lg border border-hairline px-3 py-2 text-sm">
+            <MagnifyingGlass className="shrink-0 text-ink-3" size={16} />
+            <input
+              value={search}
+              maxLength={200}
+              disabled={saving}
+              spellCheck={false}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setError('');
+              }}
+              aria-label="搜索或添加模型"
+              placeholder="搜索模型或输入自定义模型 ID"
+              className="min-w-0 flex-1 bg-transparent outline-none"
+            />
+            {canAdd && (
+              <button
+                type="button"
+                className="inline-flex shrink-0 items-center gap-1 text-accent"
+                onClick={addModel}
+                disabled={saving}
+              >
+                <Plus size={14} />
+                {saving ? '保存中' : '添加并使用'}
+              </button>
+            )}
+          </div>
+          {error && (
+            <p role="alert" className="px-4 pt-2 text-sm text-err">
+              {error}
+            </p>
+          )}
           <div className="max-h-[min(300px,38vh)] overflow-y-auto p-2">
-            {channel.models.map((m) => {
-              const selected = m.id === currentModel && !cfg.customModel;
+            {matches.map((m) => {
+              const selected = m.id === currentModel && tab === activeChannel;
               return (
                 <button
                   key={m.id}
                   type="button"
                   onClick={() => {
-                    setActiveChannel(channel.id);
-                    setModel(channel.id, m.id);
-                    setChannelConfig(channel.id, { customModel: '' });
+                    selectModel(channel.id, m.id);
                     onClose();
                   }}
                   className={[
@@ -113,7 +171,7 @@ export default function ModelPicker({ onClose }) {
                   <span className="min-w-0 flex-1">
                     <span className="flex items-baseline gap-2">
                       <span className="truncate text-[15.5px] font-medium text-ink">{m.name}</span>
-                      <span className="truncate font-mono text-[13px] text-ink-3">{m.id}</span>
+                      {m.name !== m.id && <span className="truncate font-mono text-[13px] text-ink-3">{m.id}</span>}
                     </span>
                     {m.desc && <span className="mt-0.5 block text-[14px] text-ink-3">{m.desc}</span>}
                   </span>
@@ -124,24 +182,6 @@ export default function ModelPicker({ onClose }) {
 
           {/* 自定义模型 ID + 接入 */}
           <div className="space-y-2.5 border-t border-hairline px-4 py-3">
-            <label className="block">
-              <span className="mb-1.5 flex items-baseline justify-between">
-                <span className="text-[14px] font-medium text-ink-2">自定义模型 ID</span>
-                <span className="text-[13px] text-ink-3">填了就优先用它</span>
-              </span>
-              <input
-                type="text"
-                value={cfg.customModel || ''}
-                onChange={(e) => {
-                  setActiveChannel(channel.id);
-                  setChannelConfig(channel.id, { customModel: e.target.value });
-                }}
-                placeholder={`例如 ${channel.models[0]?.id || 'model-id'}`}
-                spellCheck={false}
-                className="field px-3 py-2 font-mono text-[14.5px]"
-              />
-            </label>
-
             <div className="flex items-center gap-2">
               <span className="min-w-0 flex-1 truncate text-[13.5px] text-ink-3">
                 {PROTOCOL_INFO[channel.protocol]?.name} · {channel.note}
@@ -149,14 +189,13 @@ export default function ModelPicker({ onClose }) {
               <button
                 type="button"
                 onClick={() => {
-                  setActiveChannel(channel.id);
                   onClose();
-                  setSettingsOpen(true);
+                  setSettingsOpen(true, channel.id);
                 }}
                 className="pill shrink-0 px-3 py-1.5 text-[14px] font-medium"
               >
                 <Key size={12} weight="light" />
-                {hasKey(channel.id) ? '修改 Key' : '配置 Key'}
+                {ready(channel) ? '管理渠道与模型' : '配置 ' + readiness(channel, channelConfigs[channel.id])}
               </button>
             </div>
           </div>
@@ -171,10 +210,10 @@ export function ModelButton({ onOpen, open }) {
   const activeChannel = useStore((s) => s.activeChannel);
   const modelByChannel = useStore((s) => s.modelByChannel);
   const channelConfigs = useStore((s) => s.channelConfigs);
-  const channel = channelById(activeChannel) || CHANNELS[0];
+  const channel = useStore(channelOf);
   const cfg = channelConfigs[channel.id] || {};
-  const modelId = (cfg.customModel || '').trim() || modelByChannel[channel.id] || channel.models[0]?.id;
-  const hasKey = Boolean(cfg.apiKey?.trim());
+  const modelId = modelByChannel[activeChannel];
+  const missing = readiness(channel, cfg);
 
   return (
     <button
@@ -188,7 +227,7 @@ export function ModelButton({ onOpen, open }) {
         {channel.badge}
       </span>
       <span className="truncate text-ink">{modelLabel(modelId) || modelId}</span>
-      {!hasKey && <span className="size-1.5 shrink-0 rounded-full bg-warn" title="未配置 API Key" />}
+      {missing && <span className="size-1.5 shrink-0 rounded-full bg-warn" title={'缺少 ' + missing} />}
       <CaretDown
         size={11}
         weight="light"

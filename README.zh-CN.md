@@ -17,10 +17,10 @@
 | 区域 | 内容 |
 |------|------|
 | 顶部左浮岛 | 品牌 + **项目切换器**（新建 / 改名 / 删除） |
-| 顶部右浮岛 | 节点数、**明暗主题切换**、接入设置、`output/` 归档入口 |
+| 顶部右浮岛 | 节点数、生成记录、**明暗主题切换**、接入设置、`output/` 归档入口 |
 | 画布 | React Flow 时间树：节点可拖动、缩放、平移、小地图；把图片拖进画布即加入参考图 |
 | 底部命令栏 | Prompt、模型选择、参数摘要、数量、生成（`Ctrl` / `⌘` + `Enter`） |
-| 右侧抽屉 | 生成参数（按协议变化）、接入设置、节点检查器 |
+| 右侧抽屉 | 生成参数（按模型变化）、节点检查器 |
 
 ![深色主题](docs/ui-overview.jpg)
 
@@ -46,15 +46,15 @@
 | 中转 · Gemini 原生 | Gemini generateContent | 自填 | 中转直接透传 Gemini 原生接口 |
 | 中转 · Chat 生图 | OpenAI 兼容 Chat | 自填 | 生图模型挂在 `/chat/completions` |
 
-模型可以在界面里选，也可以用「自定义模型 ID」填任意 ID：
+通过「接入设置」新建、复制或停用渠道。每个渠道独立设置模型列表、默认模型和密钥。「保存并使用」会切到该渠道。模型选择器可搜索或添加自定义 ID，生成参数按渠道与模型在浏览器中保存。兼容的 OpenAI 和 Gemini 接口支持读取模型列表，列表成功返回只代表查询可用。复制或导出配置均不带密钥，导入时新建渠道。
 
-- **SenseNova**：`sensenova-u1.5-lite`
+- **SenseNova**：`sensenova-u1.6-lite`（新安装默认），`sensenova-u1.5-lite`
 - **Nano Banana**：`gemini-nano-banana-2.1`、`gemini-3.1-flash-image`、`gemini-3.1-flash-lite-image`、`gemini-3-pro-image`、`gemini-2.5-flash-image`
 - **GPT Image**：`gpt-image-2.5-sunburst`、`gpt-image-2.5-flare`、`gpt-image-2`、`gpt-image-1.5`、`gpt-image-1-mini`、`chatgpt-image-latest`
 
 参数抽屉按协议换表单：
 
-- **SenseNova**：尺寸、输出格式、返回方式、官方水印、Prompt 润色、数量
+- **SenseNova**：尺寸、输出格式、返回方式、官方水印、Prompt 润色。U1.6 Lite 默认开启自修正，单次生成 1 张，编辑可传 1 至 5 张参考图。尺寸支持 `auto` 或 `宽x高`，两边均为 512 到 4096 的 32 倍数，长宽比不超过 3:1
 - **Gemini**：比例（1:1 / 16:9 / 9:16 / 4:3 / 3:4 / 3:2 / 2:3 / 4:5 / 5:4 / 21:9，Nano Banana 2.1 等还支持 4:1 / 1:4 / 8:1 / 1:8）、分辨率 1K / 2K / 4K、输出格式、Google 搜索接地
 - **OpenAI Images**：尺寸（gpt-image-2 / 2.5 可填任意 16 倍数分辨率）、画质（含 xhigh / max）、背景、输出格式、内容审核
 
@@ -64,6 +64,12 @@
 - 生成请求由**本机服务**发出（`POST /api/projects/<pid>/generate`），Key 只在内存里转发给上游。这样既绕开 OpenAI 没有 CORS、中转地址五花八门的问题，也让服务端能直接归档。
 - 本机服务默认只监听 `127.0.0.1`，不会变成局域网里的开放代理；确实需要时用 `HOST` 环境变量覆盖。
 - Base URL 只接受 `http` / `https`。
+
+## 归档迁移与备份
+
+使用 Node.js 22.13 或更高版本，推荐 Node 24。升级前先关闭服务，复制整个 `output/` 目录。首次启动会把已有项目和节点导入 `output/studio.db`。原始 JSON 保留为迁移时的快照，此后不再同步。图片仍按项目存放在磁盘。极早版本的根目录图片会复制到 `projects/p1/`。
+
+日常备份和恢复应在停服后整体复制目录，包含数据库、可能存在的 WAL 文件和图片。旧版程序只能识别原始 JSON，回退时请使用升级前的完整备份。密钥保存在浏览器中，数据库备份不包含密钥。删除项目会移动目录并在数据库内标记删除，手动恢复需同时还原目录及清除对应的 `projects.trashed` 标记。
 
 ## 快速开始
 
@@ -87,8 +93,12 @@ npm run dev        # 终端 2：Vite dev server（5173，自动代理 /api 与 /
 ### 测试
 
 ```bash
+npm run check      # 格式、Lint、类型检查、离线测试和构建
+npm run test:e2e   # 构建后运行，使用 Chrome 或已安装的 Playwright Chromium
 npm test           # node --test：用本地假上游逐协议校验请求构造与响应解析
 ```
+
+可选的 `npm run verify:sensenova` 在临时目录执行一次真实文生图和一次编辑，会消耗额度。使用环境变量 `SENSENOVA_API_KEY` 或终端隐藏输入。自动化测试不运行该命令。
 
 ## 目录结构
 
@@ -121,8 +131,8 @@ tests/providers.test.js   协议适配测试
 vite.config.mjs           Vite 配置（root=web，outDir=../dist，dev 代理）
 docs/                     README 截图
 output/                   生成图片归档（已 gitignore）
-  projects.json           项目清单
-  projects/<pid>/         每个项目的 tree.json 与图片
+  studio.db               SQLite 项目、节点、任务与非密钥渠道配置
+  projects/<pid>/         每个项目的图片与旧 JSON 快照
   .trash/                 已删除的项目（可手动恢复）
 ```
 
@@ -130,12 +140,15 @@ output/                   生成图片归档（已 gitignore）
 
 | 端点 | 说明 |
 |------|------|
+| `GET /api/projects/<pid>/tasks` | 最近 100 条任务状态与结果节点 |
+| `GET /api/providers`、`PUT /api/providers` | 非密钥配置与版本号，版本冲突返回 409 |
+| `POST /api/providers/models` | 读取兼容的模型列表 |
 | `GET /api/health` | 健康检查，返回支持的协议与监听地址 |
 | `GET /api/projects` | 项目列表（含节点数与封面） |
 | `POST /api/projects` | 新建项目。body：`{name, note}` |
 | `PATCH /api/projects/<pid>` | 改名 / 更新说明。body：`{name?, note?}` |
 | `DELETE /api/projects/<pid>` | 把项目目录移到 `output/.trash/`（最后一个项目不可删） |
-| `POST /api/projects/<pid>/generate` | **生成并归档**。body：`{protocol, baseUrl, apiKey, model, prompt, refs, params, parentId}`；`refs` 支持 `{nodeId}` / `{dataUrl}` / `{url}`，最多 14 张 |
+| `POST /api/projects/<pid>/generate` | **生成并归档**。body：`{protocol, baseUrl, apiKey, model, prompt, refs, params, parentId}`；`refs` 支持 `{nodeId}` / `{dataUrl}` / `{url}`，通常最多 14 张，U1.6 Lite 最多 5 张 |
 | `POST /api/projects/<pid>/save` | 只归档一张已有图片。body：`{mode, prompt, params, parentId, imageBase64 \| imageUrl}` |
 | `GET /api/projects/<pid>/tree` | 返回该项目的全部节点（时间树索引） |
 | `GET /api/projects/<pid>/image/<id>` | 返回节点图片（本地永久，不随 CDN 过期） |

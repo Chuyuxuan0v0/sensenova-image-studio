@@ -17,10 +17,11 @@ export default function App() {
   // Esc 依次收起最上层的浮层
   useEffect(() => {
     const onKey = (e) => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('[role="dialog"][data-state="open"]'))
+        return;
       const s = useStore.getState();
       if (s.lightbox) return s.closeLightbox();
-      if (s.settingsOpen) return s.setSettingsOpen(false);
+      if (s.settingsOpen) return;
       if (s.paramsOpen) return s.setParamsOpen(false);
       if (s.inspectorOpen) return s.closeInspector();
       return undefined;

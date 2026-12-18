@@ -4,7 +4,7 @@
 //
 // 复用 providers.test.js 的模式：临时归档目录 + 临时端口起真服务，用真实 fetch 打 /api/*。
 // 每个用例都先设 SENSENOVA_OUT_DIR 再清 require 缓存（serve.js 在模块加载时读环境变量），
-// fresh 目录会自动播种默认项目 p1（见 serve.js bootstrapArchive）。
+// fresh 目录会自动播种默认项目 p1（见 lib/archive.js）。
 // 不打真实上游：/v1 代理的上游域名是硬编码的，只测 CORS 预检这类离线行为。
 
 const test = require('node:test');
@@ -13,6 +13,8 @@ const http = require('node:http');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { DatabaseSync } = require('node:sqlite');
+const providers = require('../lib/providers');
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -21,23 +23,43 @@ const PNG = Buffer.from(
 const PNG_B64 = PNG.toString('base64');
 
 // 每个用例独立的临时归档目录 + 独立的 serve.js 模块实例（listen(0) 临时端口）
-async function withServer(fn, { maxBodyBytes } = {}) {
-  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sensenova-serve-'));
-  process.env.SENSENOVA_OUT_DIR = outDir;
-  if (maxBodyBytes) process.env.SENSENOVA_MAX_BODY_BYTES = String(maxBodyBytes);
-  delete require.cache[require.resolve('../serve.js')];
-  const { createServer } = require('../serve.js');
-  const server = createServer();
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const base = `http://127.0.0.1:${server.address().port}`;
+function withServer(fn, { maxBodyBytes } = {}) {
+  return async (t) => {
+    const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sensenova-serve-'));
+    const previousDir = process.env.SENSENOVA_OUT_DIR;
+    const previousLimit = process.env.SENSENOVA_MAX_BODY_BYTES;
+    let server;
+    try {
+      process.env.SENSENOVA_OUT_DIR = outDir;
+      if (maxBodyBytes) process.env.SENSENOVA_MAX_BODY_BYTES = String(maxBodyBytes);
+      delete require.cache[require.resolve('../serve.js')];
+      const { createServer } = require('../serve.js');
+      server = createServer();
+      await new Promise((r) => server.listen(0, '127.0.0.1', r));
+      const base = `http://127.0.0.1:${server.address().port}`;
+      await fn(base, outDir, t);
+    } finally {
+      if (server) {
+        await new Promise((resolve) => {
+          server.close(resolve);
+          server.closeAllConnections?.();
+        });
+      }
+      if (previousDir === undefined) delete process.env.SENSENOVA_OUT_DIR;
+      else process.env.SENSENOVA_OUT_DIR = previousDir;
+      if (previousLimit === undefined) delete process.env.SENSENOVA_MAX_BODY_BYTES;
+      else process.env.SENSENOVA_MAX_BODY_BYTES = previousLimit;
+      fs.rmSync(outDir, { recursive: true, force: true });
+    }
+  };
+}
+
+function query(outDir, sql) {
+  const db = new DatabaseSync(path.join(outDir, 'studio.db'), { readOnly: true });
   try {
-    await fn(base, outDir);
+    return db.prepare(sql).all();
   } finally {
-    server.close();
-    server.closeAllConnections?.(); // 不等 keep-alive 套接字，Windows 上更干脆
-    fs.rmSync(outDir, { recursive: true, force: true });
-    delete process.env.SENSENOVA_OUT_DIR;
-    delete process.env.SENSENOVA_MAX_BODY_BYTES;
+    db.close();
   }
 }
 
@@ -95,11 +117,10 @@ test(
     assert.match(pid, /^p\d+$/);
     assert.notEqual(pid, 'p1');
 
-    // 写盘：项目目录 + 清单 + 空 tree.json
     assert.ok(fs.existsSync(path.join(outDir, 'projects', pid)));
-    const onDisk = JSON.parse(fs.readFileSync(path.join(outDir, 'projects.json'), 'utf8'));
+    const onDisk = query(outDir, 'SELECT id, name FROM projects');
     assert.ok(onDisk.some((p) => p.id === pid && p.name === '测试项目'));
-    assert.equal(fs.readFileSync(path.join(outDir, 'projects', pid, 'tree.json'), 'utf8'), '[]');
+    assert.equal(query(outDir, 'SELECT * FROM nodes').length, 0);
 
     // 列表可见，summary 带 nodeCount / cover
     const list = await req(base, 'GET', '/api/projects');
@@ -113,7 +134,7 @@ test(
     const renamed = await req(base, 'PATCH', `/api/projects/${pid}`, { name: '新名字', note: '新备注' });
     assert.equal(renamed.status, 200);
     assert.equal(renamed.json.project.name, '新名字');
-    const after = JSON.parse(fs.readFileSync(path.join(outDir, 'projects.json'), 'utf8'));
+    const after = query(outDir, 'SELECT id, name, note FROM projects');
     assert.equal(after.find((p) => p.id === pid).name, '新名字');
     assert.equal(after.find((p) => p.id === pid).note, '新备注');
 
@@ -129,6 +150,7 @@ test(
   withServer(async (base, outDir) => {
     const pid = (await req(base, 'POST', '/api/projects', { name: '待删' })).json.project.id;
 
+    await req(base, 'POST', `/api/projects/${pid}/save`, { imageBase64: PNG_B64 });
     const del = await req(base, 'DELETE', `/api/projects/${pid}`);
     assert.equal(del.status, 200);
     assert.ok(del.json.ok);
@@ -136,7 +158,8 @@ test(
 
     // 原目录消失，回收站里是完整项目目录
     assert.ok(!fs.existsSync(path.join(outDir, 'projects', pid)));
-    assert.ok(fs.existsSync(path.join(outDir, del.json.trashed, 'tree.json')));
+    assert.deepEqual(fs.readFileSync(path.join(outDir, del.json.trashed, 'n1.png')), PNG);
+    assert.equal(query(outDir, 'SELECT trashed FROM projects WHERE trashed IS NOT NULL')[0].trashed, del.json.trashed);
 
     // 不再出现在列表里；再删 / 再改名都是 404
     const list = await req(base, 'GET', '/api/projects');
@@ -272,6 +295,10 @@ test(
     assert.match(body, /本地归档/);
     assert.match(body, /默认项目/);
     assert.match(body, /1 个项目/);
+    for (const name of ['studio.db', 'studio.db-wal', 'studio.db-shm']) {
+      const db = await rawReq(base, 'GET', '/output/' + name);
+      assert.equal(db.status, 404);
+    }
   }),
 );
 
@@ -296,5 +323,157 @@ test(
     // 归档里不能多出任何节点
     const tree = (await req(base, 'GET', '/api/projects/p1/tree')).json.tree;
     assert.equal(tree.length, 0);
+  }),
+);
+
+test(
+  '并发生成和保存不会覆盖或丢图，保留尺寸、用量和任务历史',
+  withServer(async (base, outDir, t) => {
+    const route = '/api/projects/p1';
+    const key = 'test-only-canary-secret';
+    const payload = { apiKey: key, model: 'test-model', protocol: 'sensenova', params: { api_key: key } };
+    const { promise: ready, resolve: started } = Promise.withResolvers();
+    const { promise: wait, resolve: resume } = Promise.withResolvers();
+    let count = 0;
+    t.mock.method(providers, 'generate', async ({ prompt }) => {
+      if (++count === 2) started();
+      await wait;
+      return {
+        images: [1, 2].map((n) => ({ buffer: Buffer.from(prompt + n), mimeType: 'image/png', size: '768x1024' })),
+        usage: { total_tokens: 32 },
+        upstream: { url: 'https://example.invalid/?token=' + key },
+      };
+    });
+    const jobs = ['A', 'B'].map((prompt) => req(base, 'POST', route + '/generate', { ...payload, prompt }));
+    try {
+      await Promise.race([ready, ...jobs.map((job) => job.then((r) => assert.fail('生成意外返回 ' + r.status)))]);
+      await req(base, 'POST', '/api/projects', { name: '另一个项目' });
+      assert.equal((await req(base, 'DELETE', route)).status, 409);
+      const running = await req(base, 'GET', route + '/tasks');
+      assert.deepEqual(
+        running.json.tasks.map((task) => task.status),
+        ['running', 'running'],
+      );
+      const save = await req(base, 'POST', route + '/save', { imageBase64: PNG_B64, prompt: 'saved' });
+      assert.equal(save.json.node.id, 'n1');
+    } finally {
+      resume();
+    }
+    for (const { json, status } of await Promise.all(jobs)) {
+      assert.equal(status, 200);
+      assert.equal(json.size, '768x1024');
+      assert.equal(json.nodes.length, 2);
+      for (const [idx, node] of json.nodes.entries()) {
+        assert.equal(node.size, '768x1024');
+        assert.equal(node.usage.total_tokens, 32);
+        assert.equal(fs.readFileSync(path.join(outDir, 'projects', 'p1', node.file), 'utf8'), node.prompt + (idx + 1));
+      }
+    }
+    const { tree } = (await req(base, 'GET', route + '/tree')).json;
+    assert.deepEqual(
+      tree.map((node) => node.id),
+      ['n1', 'n2', 'n3', 'n4', 'n5'],
+    );
+    const { tasks } = (await req(base, 'GET', route + '/tasks')).json;
+    assert.ok(tasks.every((task) => task.status === 'succeeded' && task.nodeIds.length === 2 && task.finishedAt));
+    assert.equal(tasks.length, 2);
+    assert.ok(!JSON.stringify(query(outDir, 'SELECT * FROM nodes')).includes(key));
+    assert.ok(!JSON.stringify(query(outDir, 'SELECT * FROM generation_tasks')).includes(key));
+  }),
+);
+
+test(
+  '生成失败只记录状态码，模型参考图限制在解析图片前生效',
+  withServer(async (base, outDir, t) => {
+    const route = '/api/projects/p1';
+    const key = 'test-only-canary-secret';
+    const payload = { apiKey: key, protocol: 'sensenova', model: 'sensenova-u1.6-lite', prompt: 'test' };
+    const mock = t.mock.method(providers, 'generate', async () => {
+      throw Object.assign(new Error(key), { status: 429 });
+    });
+    const refs = Array.from({ length: 6 }, () => ({ nodeId: 'missing' }));
+    const rejected = await req(base, 'POST', route + '/generate', { ...payload, refs });
+    assert.match(rejected.json.error.message, /参考图最多 5 张/);
+    assert.equal(mock.mock.callCount(), 0);
+    const response = await req(base, 'POST', route + '/generate', payload);
+    assert.equal(response.status, 429);
+    const { tasks } = (await req(base, 'GET', route + '/tasks')).json;
+    assert.equal(tasks.length, 1);
+    assert.equal(tasks[0].status, 'failed');
+    assert.equal(tasks[0].statusCode, 429);
+    assert.deepEqual(tasks[0].nodeIds, []);
+    assert.ok(!JSON.stringify(query(outDir, 'SELECT * FROM generation_tasks')).includes(key));
+    assert.equal(query(outDir, 'SELECT * FROM nodes').length, 0);
+  }),
+);
+
+test(
+  '渠道配置乐观锁、严格字段与密钥隔离',
+  withServer(async (base, out) => {
+    const { builtInProtocols } = require('../shared/providers.mjs');
+    const rows = Object.entries(builtInProtocols).map(([id, protocol]) => ({
+      id,
+      protocol,
+      name: id,
+      model: 'example',
+      baseUrl: 'https://example.invalid/v1',
+      disabled: false,
+      customModels: [],
+    }));
+    const payload = { revision: 0, providers: rows };
+    const write = (body) => req(base, 'PUT', '/api/providers', body);
+    const secret = 'local-mock-credential';
+    const invalid = async (patch) =>
+      assert.equal((await write({ ...payload, providers: [{ ...rows[0], ...patch }, ...rows.slice(1)] })).status, 400);
+    await invalid({ apiKey: secret });
+    await invalid({ baseUrl: 'https://example.invalid/v1?key=' + secret });
+    await invalid({ baseUrl: 'https://user:' + secret + '@example.invalid/' });
+    await invalid({ protocol: 'openai-chat' });
+    assert.equal((await write({ ...payload, providers: [] })).status, 400);
+    assert.equal((await write(payload)).status, 200);
+    assert.equal((await write(payload)).status, 409);
+    assert.deepEqual((await req(base, 'GET', '/api/providers')).json, { revision: 1, providers: rows });
+    assert.equal(query(out, 'select profiles from provider_settings')[0].profiles.includes(secret), false);
+  }),
+);
+
+test(
+  '模型列表只发 GET，丢弃非模型字段和上游错误内容',
+  withServer(async (base) => {
+    const calls = [];
+    const server = http.createServer((r, res) => {
+      calls.push([r.method, r.url, r.headers.authorization, r.headers['x-goog-api-key']]);
+      if (r.url.startsWith('/err')) {
+        res.writeHead(401);
+        return res.end('private-upstream-diagnostic');
+      }
+      res.end(
+        JSON.stringify({
+          data: [{ id: 'model-a' }, { id: 'model-a' }, { id: 'model-b' }],
+          models: [{ name: 'models/model-g' }],
+        }),
+      );
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const ask = (protocol, path = '') =>
+        req(base, 'POST', '/api/providers/models', {
+          protocol,
+          apiKey: 'demo-key',
+          baseUrl: 'http://127.0.0.1:' + server.address().port + path,
+        });
+      assert.deepEqual((await ask('openai-images', '/v1/')).json.models, ['model-a', 'model-b']);
+      assert.deepEqual((await ask('gemini-interactions')).json.models, ['model-g']);
+      assert.deepEqual(calls, [
+        ['GET', '/v1/models', 'Bearer demo-key', undefined],
+        ['GET', '/v1beta/models', undefined, 'demo-key'],
+      ]);
+      assert.equal((await ask('sensenova')).status, 400);
+      const error = await ask('openai-chat', '/err');
+      assert.equal(error.status, 502);
+      assert.doesNotMatch(error.text, /private-upstream-diagnostic/);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
   }),
 );

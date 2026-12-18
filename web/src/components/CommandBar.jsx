@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CircleNotch, Faders, Minus, Plus, PaintBrush, WarningCircle, X, ArrowUp } from '@phosphor-icons/react';
 import { useStore } from '../store.js';
-import { DEFAULT_PARAMS, MAX_REF_IMAGES, PARAM_SCHEMA, channelById, CHANNELS } from '../catalog.js';
+import { fieldsFor } from '../catalog.js';
+import { channelOf, currentParams, referenceLimit, selectedModel, resolveParams } from '../features/settings/slice.js';
 import ModelPicker, { ModelButton } from './ModelPicker.jsx';
 
 function paramSummary(protocol, params) {
@@ -26,6 +27,7 @@ function paramSummary(protocol, params) {
 
 function RefStrip() {
   const refs = useStore((s) => s.refs);
+  const limit = useStore(referenceLimit);
   const removeRef = useStore((s) => s.removeRef);
   const clearRefs = useStore((s) => s.clearRefs);
   const parent = refs.find((r) => r.kind === 'node');
@@ -64,8 +66,8 @@ function RefStrip() {
           清空
         </button>
         {parent && <span className="font-mono text-[12.5px] text-ink-3">挂在 {parent.nodeId} 之下</span>}
-        <span className={`font-mono text-[12.5px] tnum ${refs.length >= MAX_REF_IMAGES ? 'text-warn' : 'text-ink-3'}`}>
-          参考图 {refs.length}/{MAX_REF_IMAGES}
+        <span className={`font-mono text-[12.5px] tnum ${refs.length >= limit ? 'text-warn' : 'text-ink-3'}`}>
+          参考图 {refs.length}/{limit}
         </span>
       </div>
     </div>
@@ -81,29 +83,29 @@ export default function CommandBar() {
   const run = useStore((s) => s.run);
   const error = useStore((s) => s.error);
   const setError = useStore((s) => s.setError);
-  const activeChannel = useStore((s) => s.activeChannel);
-  const params = useStore((s) => s.params);
+  const modelId = useStore(selectedModel);
+  const params = useStore(currentParams);
   const setParam = useStore((s) => s.setParam);
   const setParamsOpen = useStore((s) => s.setParamsOpen);
   const paramsOpen = useStore((s) => s.paramsOpen);
-  const settingsOpen = useStore((s) => s.settingsOpen);
+
   const inspectorOpen = useStore((s) => s.inspectorOpen);
   const selectedId = useStore((s) => s.selectedId);
   const tree = useStore((s) => s.tree);
   const focusNonce = useStore((s) => s.focusNonce);
 
   // 右侧有抽屉打开时，命令栏让出位置，避免互相遮挡
-  const sheetOpen = paramsOpen || settingsOpen || (inspectorOpen && tree.some((n) => n.id === selectedId));
+  const sheetOpen = paramsOpen || (inspectorOpen && tree.some((n) => n.id === selectedId));
 
   const [pickerOpen, setPickerOpen] = useState(false);
   const taRef = useRef(null);
 
-  const channel = channelById(activeChannel) || CHANNELS[0];
+  const channel = useStore(channelOf);
   const protocol = channel.protocol;
   // current 的身份必须稳定，否则下面的 useMemo 每次渲染都重算 paramSummary
-  const current = useMemo(() => ({ ...DEFAULT_PARAMS[protocol], ...(params[protocol] || {}) }), [protocol, params]);
+  const current = useMemo(() => resolveParams(protocol, modelId, params), [protocol, modelId, params]);
   const summary = useMemo(() => paramSummary(protocol, current), [protocol, current]);
-  const maxCount = PARAM_SCHEMA[protocol]?.find((f) => f.key === 'n')?.max || 1;
+  const maxCount = fieldsFor(protocol, modelId)?.find((f) => f.key === 'n')?.max || 1;
   const count = Number(current.n) || 1;
   const isEdit = refs.length > 0;
 

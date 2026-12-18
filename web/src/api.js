@@ -1,3 +1,25 @@
+import { QueryClient } from '@tanstack/react-query';
+const cache = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 0, gcTime: 30000 } } });
+async function query(path) {
+  return cache.fetchQuery({
+    queryKey: [path],
+    queryFn: async ({ signal }) => jsonOrThrow(await fetch(path, { signal })),
+  });
+}
+export function cancelArchiveQueries(projectId) {
+  return Promise.all(
+    ['/api/projects', '/api/projects/' + projectId + '/tree'].map((path) => cache.cancelQueries({ queryKey: [path] })),
+  );
+}
+export async function fetchProviderModels(data) {
+  const response = await jsonOrThrow(await fetch('/api/providers/models', jsonBody(data)));
+  return response.models;
+}
+export const fetchProviders = () => query('/api/providers');
+export const putProviders = (providers, revision) =>
+  fetch('/api/providers', jsonBody({ providers, revision }, 'PUT')).then(jsonOrThrow);
+export const fetchTasks = async (id) => (await query('/api/projects/' + id + '/tasks')).tasks;
+
 /**
  * api.js — 本地服务接口封装
  * 生成请求统一走 /api/projects/<pid>/generate，由服务端发往各家上游并直接归档。
@@ -42,7 +64,7 @@ export async function fetchHealth() {
 }
 
 export async function fetchProjects() {
-  const data = await jsonOrThrow(await fetch('/api/projects'));
+  const data = await query('/api/projects');
   return data.projects || [];
 }
 
@@ -61,7 +83,7 @@ export async function deleteProject(id) {
 }
 
 export async function fetchTree(projectId) {
-  const data = await jsonOrThrow(await fetch(`/api/projects/${projectId}/tree`));
+  const data = await query(`/api/projects/${projectId}/tree`);
   return data.tree || [];
 }
 

@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
 import { ArrowCounterClockwise, Key, Minus, Plus, X } from '@phosphor-icons/react';
 import { useStore } from '../store.js';
-import { CHANNELS, DEFAULT_PARAMS, PARAM_SCHEMA, PROTOCOL_INFO, RATIOS, channelById, modelById } from '../catalog.js';
+import { fieldsFor, PROTOCOL_INFO, RATIOS, modelById, validSize, U16 } from '../catalog.js';
+import { channelOf, currentParams, selectedModel, resolveParams } from '../features/settings/slice.js';
 
 function Segmented({ options, value, onChange }) {
   return (
@@ -119,7 +120,9 @@ function CountStepper({ value, max, onChange }) {
   );
 }
 
-function Field({ field, value, onChange, extra }) {
+function Field({ field, value, onChange, extra, modelId, protocol }) {
+  if (field.type === 'toggle')
+    return <Toggle label={field.label} desc={field.desc} checked={Boolean(value)} onChange={onChange} />;
   return (
     <div className="space-y-2">
       <div className="flex items-baseline justify-between gap-2">
@@ -131,6 +134,7 @@ function Field({ field, value, onChange, extra }) {
       {field.type === 'select' && (
         <div className="space-y-1.5">
           <select
+            aria-label={field.label}
             value={value}
             onChange={(e) => onChange(e.target.value)}
             className="field px-3 py-2 font-mono text-[14.5px]"
@@ -146,18 +150,22 @@ function Field({ field, value, onChange, extra }) {
             <input
               type="text"
               value={field.options.some(([v]) => v === value) ? '' : value || ''}
-              onChange={(e) => onChange(e.target.value.trim() || 'auto')}
-              placeholder="自定义 WIDTHxHEIGHT，如 1536x864"
+              onChange={(e) => onChange(e.target.value.replace(/[X×]/g, 'x').replace(/\s+/g, '') || 'auto')}
+              aria-label="自定义尺寸"
+              aria-invalid={!validSize(value, protocol, modelId)}
+              placeholder={modelId === U16 ? '自定义尺寸，如 2048x1536' : '自定义尺寸，如 1536x864'}
               spellCheck={false}
               className="field px-3 py-2 font-mono text-[14.5px]"
             />
           )}
+          {field.custom && !validSize(value, protocol, modelId) && (
+            <p className="text-sm text-err">
+              {modelId === U16 ? '宽高须为 512 至 4096 内的 32 倍数，长边最多为短边的 3 倍' : '宽高须为 16 的正整数倍'}
+            </p>
+          )}
         </div>
       )}
       {field.type === 'count' && <CountStepper value={value} max={field.max || 1} onChange={onChange} />}
-      {field.type === 'toggle' && (
-        <Toggle label={field.label} desc={field.desc} checked={Boolean(value)} onChange={onChange} />
-      )}
     </div>
   );
 }
@@ -167,18 +175,15 @@ export default function ParamsDrawer() {
   const open = useStore((s) => s.paramsOpen);
   const setParamsOpen = useStore((s) => s.setParamsOpen);
   const setSettingsOpen = useStore((s) => s.setSettingsOpen);
-  const activeChannel = useStore((s) => s.activeChannel);
-  const modelByChannel = useStore((s) => s.modelByChannel);
-  const channelConfigs = useStore((s) => s.channelConfigs);
-  const params = useStore((s) => s.params);
+  const modelId = useStore(selectedModel);
+  const params = useStore(currentParams);
   const setParam = useStore((s) => s.setParam);
   const resetParams = useStore((s) => s.resetParams);
 
-  const channel = channelById(activeChannel) || CHANNELS[0];
+  const channel = useStore(channelOf);
   const protocol = channel.protocol;
-  const schema = PARAM_SCHEMA[protocol] || [];
-  const current = { ...DEFAULT_PARAMS[protocol], ...(params[protocol] || {}) };
-  const modelId = (channelConfigs[channel.id]?.customModel || '').trim() || modelByChannel[channel.id];
+  const schema = fieldsFor(protocol, modelId);
+  const current = resolveParams(protocol, modelId, params);
   const model = modelById(channel, modelId);
 
   const ratios = useMemo(() => RATIOS.filter((r) => !r.extended || model?.extendedRatios), [model]);
@@ -229,6 +234,8 @@ export default function ParamsDrawer() {
                 field={field}
                 value={current[field.key]}
                 extra={ratios}
+                modelId={modelId}
+                protocol={protocol}
                 onChange={(v) => setParam(protocol, field.key, v)}
               />
             ))}

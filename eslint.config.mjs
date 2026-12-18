@@ -8,7 +8,18 @@ import prettier from 'eslint-config-prettier';
 
 export default [
   // 全局忽略（与 .gitignore 保持一致）
-  { ignores: ['node_modules/', 'dist/', 'output/', '.verify/', 'logs/', 'coverage/'] },
+  {
+    ignores: [
+      'node_modules/',
+      'dist/',
+      'output/',
+      '.verify/',
+      'logs/',
+      'coverage/',
+      'test-results/',
+      'playwright-report/',
+    ],
+  },
 
   // 核心推荐规则，作用于所有被 lint 的文件
   js.configs.recommended,
@@ -17,7 +28,7 @@ export default [
   // flat config 下 .js 默认按 "module" 解析，必须显式指回 commonjs，
   // 否则 require / __dirname / module 会全部报 no-undef。
   {
-    files: ['**/*.js'],
+    files: ['**/*.js', '**/*.cjs'],
     ignores: ['web/**'],
     languageOptions: {
       ecmaVersion: 'latest',
