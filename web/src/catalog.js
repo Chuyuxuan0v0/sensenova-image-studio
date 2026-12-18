@@ -6,6 +6,16 @@
  * 协议（protocol）决定请求怎么发，真正的翻译在服务端 lib/providers.js。
  */
 
+/** 单次生成可带的参考图上限：与上游（Nano Banana）一致，超出会被直接拒绝 */
+export const MAX_REF_IMAGES = 14;
+
+/**
+ * UI 侧「一次生成出几张」的产品上限（成本考虑）。
+ * 与协议层的上游安全上限（lib/providers.js 的 MAX_IMAGES_PER_CALL = 10）语义不同：
+ * 那个管「不越过上游硬限制」，这个管「一次点击最多出几张」。
+ */
+export const MAX_GENERATION_COUNT = 4;
+
 export const PROTOCOL_INFO = {
   sensenova: {
     name: 'SenseNova JSON',
@@ -190,7 +200,7 @@ export const PARAM_SCHEMA = {
     },
     { key: 'watermark', label: '官方水印', type: 'toggle', desc: '关掉可得到无水印图' },
     { key: 'prompt_extend', label: 'Prompt 润色', type: 'toggle', desc: '让模型自动补全描述' },
-    { key: 'n', label: '数量', type: 'count', max: 4 },
+    { key: 'n', label: '数量', type: 'count', max: MAX_GENERATION_COUNT },
   ],
   'gemini-interactions': [
     { key: 'aspect_ratio', label: '比例', type: 'ratio' },
@@ -207,7 +217,7 @@ export const PARAM_SCHEMA = {
     },
     { key: 'output_format', label: '输出格式', type: 'segment', options: FORMATS },
     { key: 'grounding', label: 'Google 搜索接地', type: 'toggle', desc: '允许模型查实时信息再画' },
-    { key: 'n', label: '数量', type: 'count', max: 4 },
+    { key: 'n', label: '数量', type: 'count', max: MAX_GENERATION_COUNT },
   ],
   'gemini-generatecontent': [
     { key: 'aspect_ratio', label: '比例', type: 'ratio' },
@@ -222,7 +232,7 @@ export const PARAM_SCHEMA = {
         ['4K', '4K'],
       ],
     },
-    { key: 'n', label: '数量', type: 'count', max: 4 },
+    { key: 'n', label: '数量', type: 'count', max: MAX_GENERATION_COUNT },
   ],
   'openai-images': [
     {
@@ -272,9 +282,9 @@ export const PARAM_SCHEMA = {
         ['low', '宽松'],
       ],
     },
-    { key: 'n', label: '数量', type: 'count', max: 4 },
+    { key: 'n', label: '数量', type: 'count', max: MAX_GENERATION_COUNT },
   ],
-  'openai-chat': [{ key: 'n', label: '数量', type: 'count', max: 4 }],
+  'openai-chat': [{ key: 'n', label: '数量', type: 'count', max: MAX_GENERATION_COUNT }],
 };
 
 export const DEFAULT_PARAMS = {

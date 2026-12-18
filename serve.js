@@ -26,6 +26,8 @@ const TRASH_DIR = path.join(OUT_DIR, '.trash');
 const LEGACY_TREE = path.join(OUT_DIR, 'tree.json');
 // 参考图走 base64，留足空间；测试时用 SENSENOVA_MAX_BODY_BYTES 调小以便测 413
 const MAX_BODY_BYTES = Number(process.env.SENSENOVA_MAX_BODY_BYTES) || 150 * 1024 * 1024;
+// 单次生成可带的参考图上限（与上游一致）：超了直接 400，不做静默截断
+const MAX_REF_IMAGES = 14;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -309,7 +311,12 @@ async function handleGenerate(req, res, pid) {
   }
 
   const tree = readTreeOf(pid);
-  const refs = Array.isArray(body.refs) ? body.refs.slice(0, 14) : [];
+  const refs = Array.isArray(body.refs) ? body.refs : [];
+  if (refs.length > MAX_REF_IMAGES) {
+    return json(res, 400, {
+      error: { message: `参考图最多 ${MAX_REF_IMAGES} 张，收到 ${refs.length} 张` },
+    });
+  }
   let images;
   try {
     images = [];

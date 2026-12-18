@@ -274,3 +274,27 @@ test(
     assert.match(body, /1 个项目/);
   }),
 );
+
+test(
+  '参考图超过 14 张返回 400：不再静默截断，也不碰上游',
+  withServer(async (base) => {
+    // 参考图指向不可解析的域名：只要服务端先去取参考图，错误信息就会变成
+    // 「参考图读取失败」；所以这个断言同时证明拒绝发生在读取参考图与调用上游之前。
+    const refs = Array.from({ length: 15 }, () => ({ url: 'http://example.invalid/a.png' }));
+    const res = await req(base, 'POST', '/api/projects/p1/generate', {
+      protocol: 'sensenova',
+      baseUrl: 'https://example.invalid/v1',
+      apiKey: 'k',
+      model: 'sensenova-u1.5-lite',
+      prompt: 'x',
+      refs,
+      params: {},
+    });
+    assert.equal(res.status, 400);
+    assert.match(res.json.error.message, /参考图最多 14 张/);
+
+    // 归档里不能多出任何节点
+    const tree = (await req(base, 'GET', '/api/projects/p1/tree')).json.tree;
+    assert.equal(tree.length, 0);
+  }),
+);

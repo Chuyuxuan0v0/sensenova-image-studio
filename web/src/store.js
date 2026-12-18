@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import * as api from './api.js';
-import { CHANNELS, channelById, DEFAULT_PARAMS, sanitizeParams } from './catalog.js';
+import { CHANNELS, channelById, DEFAULT_PARAMS, MAX_REF_IMAGES, sanitizeParams } from './catalog.js';
 
 const read = (key, fallback) => {
   try {
@@ -52,6 +52,10 @@ function applyTheme(theme) {
 }
 
 let toastTimer = null;
+
+/** 参考图还能再放几张（上限与上游单次请求一致） */
+const refRoom = (state) => Math.max(0, MAX_REF_IMAGES - state.refs.length);
+const refLimitToast = () => `参考图最多 ${MAX_REF_IMAGES} 张，先移除一张再加`;
 
 export const useStore = create((set, get) => ({
   // ---- 持久化的偏好 ----
@@ -251,25 +255,32 @@ export const useStore = create((set, get) => ({
   addRefFromNode: (node) => {
     const projectId = get().projectId;
     const src = api.nodeImage(projectId, node.id);
-    set((s) => {
-      if (s.refs.some((r) => r.kind === 'node' && r.nodeId === node.id)) {
-        return { toast: `节点 ${node.id} 已在参考图里` };
-      }
-      return {
-        refs: [
-          ...s.refs,
-          {
-            id: `ref-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            kind: 'node',
-            nodeId: node.id,
-            thumb: src,
-          },
-        ],
-      };
-    });
+    if (get().refs.some((r) => r.kind === 'node' && r.nodeId === node.id)) {
+      get().setToast(`节点 ${node.id} 已在参考图里`);
+      return;
+    }
+    if (!refRoom(get())) {
+      get().setToast(refLimitToast());
+      return;
+    }
+    set((s) => ({
+      refs: [
+        ...s.refs,
+        {
+          id: `ref-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          kind: 'node',
+          nodeId: node.id,
+          thumb: src,
+        },
+      ],
+    }));
   },
   addRefFromUrl: (url) => {
     if (!url.trim()) return;
+    if (!refRoom(get())) {
+      get().setToast(refLimitToast());
+      return;
+    }
     set((s) => ({
       refs: [
         ...s.refs,
@@ -283,25 +294,40 @@ export const useStore = create((set, get) => ({
     }));
   },
   addRefFromFiles: (fileList) => {
-    Array.from(fileList || []).forEach((file) => {
-      if (!file.type.startsWith('image/')) return;
+    const files = Array.from(fileList || []).filter((f) => f.type.startsWith('image/'));
+    if (!files.length) return;
+    const room = refRoom(get());
+    if (!room) {
+      get().setToast(refLimitToast());
+      return;
+    }
+    // 超出上限的部分明确告知用户，不静默丢弃
+    const accepted = files.slice(0, room);
+    const dropped = files.length - accepted.length;
+    accepted.forEach((file) => {
       const reader = new FileReader();
       reader.onload = () => {
-        set((s) => ({
-          refs: [
-            ...s.refs,
-            {
-              id: `ref-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-              kind: 'upload',
-              dataUrl: reader.result,
-              thumb: reader.result,
-              name: file.name,
-            },
-          ],
-        }));
+        // 读文件是异步的：等回调时可能又加了别的图，这里再确认一次名额
+        set((s) =>
+          refRoom(s) > 0
+            ? {
+                refs: [
+                  ...s.refs,
+                  {
+                    id: `ref-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                    kind: 'upload',
+                    dataUrl: reader.result,
+                    thumb: reader.result,
+                    name: file.name,
+                  },
+                ],
+              }
+            : {},
+        );
       };
       reader.readAsDataURL(file);
     });
+    if (dropped) get().setToast(`参考图最多 ${MAX_REF_IMAGES} 张，已忽略 ${dropped} 张`);
   },
   removeRef: (id) => set((s) => ({ refs: s.refs.filter((r) => r.id !== id) })),
   clearRefs: () => set({ refs: [] }),

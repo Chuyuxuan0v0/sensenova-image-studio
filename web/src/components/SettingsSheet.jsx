@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowSquareOut, Eye, EyeSlash, X, CheckCircle, WarningCircle } from '@phosphor-icons/react';
 import { useStore } from '../store.js';
 import { CHANNELS, PROTOCOL_INFO } from '../catalog.js';
@@ -6,7 +6,7 @@ import { CHANNELS, PROTOCOL_INFO } from '../catalog.js';
 // 选择器必须返回稳定引用：不能在选择器里 || {}，否则每次快照都是新对象，zustand 会陷入死循环
 const EMPTY_CONFIG = Object.freeze({});
 
-function ChannelCard({ channel }) {
+function ChannelCard({ channel, cardRef }) {
   const cfg = useStore((s) => s.channelConfigs[channel.id]) || EMPTY_CONFIG;
   const setChannelConfig = useStore((s) => s.setChannelConfig);
   const activeChannel = useStore((s) => s.activeChannel);
@@ -15,10 +15,15 @@ function ChannelCard({ channel }) {
 
   const hasKey = Boolean(cfg.apiKey?.trim());
   const baseValue = cfg.baseUrl ?? channel.baseUrl ?? '';
+  const needsBaseUrl = !channel.baseUrl;
+  const hasBaseUrl = Boolean(baseValue.trim());
   const isActive = activeChannel === channel.id;
 
   return (
     <section
+      ref={cardRef}
+      data-channel-id={channel.id}
+      data-needs-base-url={needsBaseUrl ? 'true' : 'false'}
       className={[
         'rounded-[18px] border p-3.5 transition-colors duration-300',
         isActive ? 'border-accent/40 bg-accent-soft/40' : 'border-hairline bg-surface-2',
@@ -39,10 +44,15 @@ function ChannelCard({ channel }) {
             {PROTOCOL_INFO[channel.protocol]?.name} · {channel.note}
           </span>
         </button>
-        {hasKey ? (
-          <CheckCircle size={15} weight="light" className="shrink-0 text-ok" title="已配置 Key" />
+        {hasKey && (!needsBaseUrl || hasBaseUrl) ? (
+          <CheckCircle size={15} weight="light" className="shrink-0 text-ok" title="已配置" />
         ) : (
-          <WarningCircle size={15} weight="light" className="shrink-0 text-warn" title="未配置 Key" />
+          <WarningCircle
+            size={15}
+            weight="light"
+            className="shrink-0 text-warn"
+            title={!hasKey ? '未配置 Key' : '还需要 Base URL'}
+          />
         )}
       </header>
 
@@ -64,6 +74,7 @@ function ChannelCard({ channel }) {
           </span>
           <div className="relative">
             <input
+              aria-label={`${channel.name} API Key`}
               type={show ? 'text' : 'password'}
               value={cfg.apiKey || ''}
               onChange={(e) => setChannelConfig(channel.id, { apiKey: e.target.value })}
@@ -97,6 +108,7 @@ function ChannelCard({ channel }) {
             )}
           </span>
           <input
+            aria-label={`${channel.name} Base URL`}
             type="text"
             value={baseValue}
             onChange={(e) => setChannelConfig(channel.id, { baseUrl: e.target.value })}
@@ -114,6 +126,22 @@ function ChannelCard({ channel }) {
 export default function SettingsSheet() {
   const open = useStore((s) => s.settingsOpen);
   const setSettingsOpen = useStore((s) => s.setSettingsOpen);
+  const activeChannel = useStore((s) => s.activeChannel);
+  const cardRefs = useRef({});
+
+  useEffect(() => {
+    if (!open) return;
+    const card = cardRefs.current[activeChannel];
+    if (!card) return;
+    const timer = setTimeout(() => {
+      card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      const key = card.querySelector('input[aria-label$="API Key"]');
+      const base = card.querySelector('input[aria-label$="Base URL"]');
+      const target = key?.value.trim() && card.dataset.needsBaseUrl === 'true' ? base : key;
+      target?.focus({ preventScroll: true });
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [open, activeChannel]);
 
   return (
     <aside
@@ -143,7 +171,13 @@ export default function SettingsSheet() {
             </p>
 
             {CHANNELS.map((c) => (
-              <ChannelCard key={c.id} channel={c} />
+              <ChannelCard
+                key={c.id}
+                channel={c}
+                cardRef={(el) => {
+                  cardRefs.current[c.id] = el;
+                }}
+              />
             ))}
           </div>
         </div>
