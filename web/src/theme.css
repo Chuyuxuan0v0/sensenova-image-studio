@@ -123,9 +123,11 @@
   --c-ink-2: #a0a8b4;
   --c-ink-3: #6f7785;
   --c-accent: #e2b84a;
+  --c-accent-ink: #ffdf88;
   --c-accent-soft: #3a2f17;
   --c-err: #f97066;
   --glass: rgba(23, 26, 31, 0.88);
+  --glow: none;
   --grid-dot: rgba(245, 247, 250, 0.08);
 }
 
@@ -142,9 +144,11 @@
   --c-ink-2: #5b6470;
   --c-ink-3: #8c939e;
   --c-accent: #c99316;
+  --c-accent-ink: #8a6100;
   --c-accent-soft: #fbf2d9;
   --c-err: #b42332;
   --glass: rgba(255, 255, 255, 0.88);
+  --glow: none;
   --grid-dot: rgba(23, 26, 31, 0.08);
 }
 
@@ -504,14 +508,22 @@ body::after {
 :root[data-brand='ftk'] .brand-toggle-knob[data-checked='true'] {
   background-color: #171a1f;
 }
-/* 统一兜底全站金色强调按钮（如节点检查器「基于此编辑」）的高对比文字 */
-:root[data-brand='ftk'] .bg-accent.text-white {
+/* 统一兜底全站金色强调按钮（如节点检查器「基于此编辑」）的高对比文字与悬停态（禁用 brightness 滤镜避免浅金偏荧光黄绿） */
+:root[data-brand='ftk'] .bg-accent.text-white:not(.brand-seg-active) {
   background-color: #e2b84a;
   color: #171a1f;
 }
-:root[data-brand='ftk'][data-theme='light'] .bg-accent.text-white {
+:root[data-brand='ftk'] .bg-accent.text-white:not(.brand-seg-active):hover {
+  background-color: #f0cb6a;
+  filter: none;
+}
+:root[data-brand='ftk'][data-theme='light'] .bg-accent.text-white:not(.brand-seg-active) {
   background-color: #ffdf88;
   color: #171a1f;
+}
+:root[data-brand='ftk'][data-theme='light'] .bg-accent.text-white:not(.brand-seg-active):hover {
+  background-color: #f0cb6a;
+  filter: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
