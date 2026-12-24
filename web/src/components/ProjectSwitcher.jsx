@@ -11,6 +11,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { useStore } from '../store.js';
+import { withStudioToken } from '../api.js';
 
 const inputCls = 'field px-3 py-2 text-[15.5px]';
 
@@ -289,7 +290,7 @@ export default function ProjectSwitcher() {
                       >
                         {p.cover ? (
                           <img
-                            src={p.cover}
+                            src={withStudioToken(p.cover)}
                             alt=""
                             className="size-9 shrink-0 rounded-[10px] border border-hairline object-cover"
                           />

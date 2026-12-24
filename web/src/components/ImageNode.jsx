@@ -135,9 +135,9 @@ function PendingNode({ data }) {
           </div>
         </div>
         <div className="flex items-center gap-1.5 px-3 py-2">
-          <Sparkle size={11} weight="light" className="text-accent" />
-          <span className="text-[13px] text-ink-2">生成中</span>
-          <span className="ml-auto truncate text-[12.5px] text-ink-3">{pending.prompt}</span>
+          <Sparkle size={11} weight="light" className="shrink-0 text-accent" />
+          <span className="shrink-0 whitespace-nowrap text-[13px] text-ink-2">生成中</span>
+          <span className="ml-auto min-w-0 truncate text-[12.5px] text-ink-3">{pending.prompt}</span>
         </div>
       </div>
     </div>

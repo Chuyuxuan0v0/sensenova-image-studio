@@ -299,7 +299,7 @@ export const DEFAULT_PARAMS = {
     size: 'auto',
     output_format: 'png',
     response_format: 'b64_json',
-    watermark: true,
+    watermark: false,
     prompt_extend: true,
     n: 1,
   },

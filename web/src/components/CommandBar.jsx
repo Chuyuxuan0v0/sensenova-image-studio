@@ -4,6 +4,7 @@ import { useStore } from '../store.js';
 import { fieldsFor } from '../catalog.js';
 import { channelOf, currentParams, referenceLimit, selectedModel, resolveParams } from '../features/settings/slice.js';
 import ModelPicker, { ModelButton } from './ModelPicker.jsx';
+import { handlePromptKeyDown } from '../features/prompt-draft.mjs';
 
 function paramSummary(protocol, params) {
   const p = params || {};
@@ -101,7 +102,7 @@ export default function CommandBar() {
   const taRef = useRef(null);
 
   const channel = useStore(channelOf);
-  const protocol = channel.protocol;
+  const protocol = channel?.protocol || 'openai-images';
   // current 的身份必须稳定，否则下面的 useMemo 每次渲染都重算 paramSummary
   const current = useMemo(() => resolveParams(protocol, modelId, params), [protocol, modelId, params]);
   const summary = useMemo(() => paramSummary(protocol, current), [protocol, current]);
@@ -144,12 +145,7 @@ export default function CommandBar() {
             aria-label="提示词"
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            onKeyDown={(e) => {
-              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                e.preventDefault();
-                if (!running) run();
-              }
-            }}
+            onKeyDown={(e) => handlePromptKeyDown(e, { running, prompt, run })}
             onPaste={(e) => {
               const files = Array.from(e.clipboardData?.files || []).filter((f) => f.type.startsWith('image/'));
               if (files.length) {
@@ -190,7 +186,7 @@ export default function CommandBar() {
               type="button"
               onClick={() => setParamsOpen(!paramsOpen)}
               aria-expanded={paramsOpen}
-              className="pill max-w-[260px] px-3 py-2 text-[14.5px] font-medium"
+              className="pill max-w-[260px] min-w-0 shrink-0 whitespace-nowrap px-3 py-2 text-[14.5px] font-medium"
               title="打开参数"
             >
               <Faders size={13} weight="light" className="shrink-0" />
@@ -198,7 +194,7 @@ export default function CommandBar() {
             </button>
 
             {maxCount > 1 && (
-              <div className="pill px-1 py-1" title="生成数量">
+              <div className="pill shrink-0 whitespace-nowrap px-1 py-1" title="生成数量">
                 <button
                   type="button"
                   aria-label="减少数量"
@@ -223,13 +219,15 @@ export default function CommandBar() {
 
             <span className="hidden flex-1 sm:block" />
 
-            <span className="hidden font-mono text-[13px] text-ink-3 lg:inline">Ctrl + Enter</span>
+            <span className="hidden shrink-0 whitespace-nowrap font-mono text-[13px] text-ink-3 lg:inline">
+              Enter 发送 · Shift + Enter 换行
+            </span>
 
             <button
               type="button"
               disabled={running}
               onClick={() => run()}
-              className="btn-primary ml-auto py-1.5 pl-4 pr-1.5 text-[16px] sm:ml-0"
+              className="btn-primary ml-auto shrink-0 whitespace-nowrap py-1.5 pl-4 pr-1.5 text-[16px] sm:ml-0"
             >
               {running ? (
                 <>

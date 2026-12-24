@@ -20,7 +20,8 @@ export const resolveParams = (protocol, model, params) => ({
   ...DEFAULT_PARAMS[protocol],
   ...sanitizeParams(protocol, params, model),
 });
-export function readiness(channel, cfg) {
+export function readiness(channel, cfg, managed = false) {
+  if (managed) return '';
   if (!cfg?.apiKey?.trim()) return 'API Key';
   if (!cfg.baseUrl?.trim() && !channel.baseUrl) return 'Base URL';
   return '';
@@ -53,18 +54,37 @@ export function settingsSlice(set, get, read, write) {
   }
   return {
     ...initial,
+    managed: false,
     revision: null,
     settingsChannelId: null,
     params: read('modelParams', {}) || {},
     async loadProviders() {
       try {
         const snapshot = parseSnapshot(await api.fetchProviders());
+        const managed = Boolean(snapshot.managed);
+        if (managed && typeof document !== 'undefined') document.documentElement.dataset.brand = 'ftk';
+        const state = get();
+        const currentActive = state.activeChannel || preferred;
+        const currentModels = state.modelByChannel || choices;
         let rows = snapshot.providers;
         const invalid = [];
-        if (!rows.length) rows = defaults(legacy, choices, invalid);
-        const keys = readKeys(rows, legacy);
-        const next = assemble(rows, keys, preferred, snapshot.revision ? choices : {});
-        if (!snapshot.revision && Object.keys(legacy).length) {
+        if (!rows.length && !managed) rows = defaults(legacy, currentModels, invalid);
+        if (managed && !rows.some((row) => !row.disabled)) {
+          set({
+            managed: true,
+            revision: snapshot.revision,
+            channels: [],
+            channelConfigs: {},
+            modelByChannel: {},
+            activeChannel: null,
+            profiles: [],
+            error: '当前没有可用的企业生图渠道，请联系管理员配置。',
+          });
+          return;
+        }
+        const keys = managed ? {} : readKeys(rows, legacy);
+        const next = assemble(rows, keys, currentActive, snapshot.revision ? currentModels : {}, managed);
+        if (!managed && !snapshot.revision && Object.keys(legacy).length) {
           try {
             const result = await api.putProviders(rows, 0);
             snapshot.revision = result.revision;
@@ -73,18 +93,18 @@ export function settingsSlice(set, get, read, write) {
             throw err;
           }
         }
-        writeKeys(rows, keys);
+        if (!managed) writeKeys(rows, keys);
         write('modelByChannel', next.modelByChannel);
         const params = { ...get().params };
         const oldParams = read('params', {});
-        if (oldParams && localStorage.getItem('studio.modelParams') === null) {
+        if (!managed && oldParams && localStorage.getItem('studio.modelParams') === null) {
           for (const protocol of Object.keys(DEFAULT_PARAMS)) {
             const row =
-              rows.find((c) => c.id === preferred && c.protocol === protocol) ||
+              rows.find((c) => c.id === currentActive && c.protocol === protocol) ||
               rows.find((c) => c.protocol === protocol);
             if (row && oldParams[protocol]) {
               const model =
-                protocol === 'sensenova' && !choices.sensenova && !legacy.sensenova?.customModel
+                protocol === 'sensenova' && !currentModels.sensenova && !legacy.sensenova?.customModel
                   ? 'sensenova-u1.5-lite'
                   : row.model;
               params[paramKey(row.id, model)] = sanitizeParams(protocol, oldParams[protocol], model);
@@ -92,13 +112,14 @@ export function settingsSlice(set, get, read, write) {
           }
           write('modelParams', params);
         }
-        set({ ...next, params, revision: snapshot.revision });
+        set({ ...next, managed, params, revision: snapshot.revision });
         if (invalid.length) get().setToast(invalid.join('、') + ' 旧配置无效，已恢复预设，请检查接入设置');
       } catch (err) {
         set({ error: '接入配置加载失败，请刷新后重试。' + err.message });
       }
     },
     setSettingsOpen(settingsOpen, id) {
+      if (get().managed && settingsOpen) return;
       set({ settingsOpen, settingsChannelId: id || get().activeChannel, paramsOpen: false });
     },
     selectModel(id, model) {

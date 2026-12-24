@@ -98,13 +98,14 @@ export function assemble(
   keys: Record<string, string>,
   preferred: string,
   choices: Record<string, string>,
+  managed = false,
 ) {
   const channelConfigs: Record<string, ChannelConfig> = {};
   const modelByChannel: Record<string, string> = {};
   const channels = rows.map(({ model, id, ...cfg }) => {
     const builtIn = CHANNELS.find((c) => c.id === id);
     if (builtIn && builtIn.protocol !== cfg.protocol) throw new Error('预设渠道的协议不可更改');
-    const preset = builtIn?.models ?? modelsForProtocol(cfg.protocol);
+    const preset = managed ? [] : (builtIn?.models ?? modelsForProtocol(cfg.protocol));
     const models = [
       ...preset,
       ...cfg.customModels.filter((name) => !preset.some((m) => m.id === name)).map((id) => ({ id, name: id })),
@@ -120,8 +121,8 @@ export function assemble(
       models,
       baseUrl: builtIn?.baseUrl || '',
       disabled: cfg.disabled,
-      badge: builtIn?.badge || 'API',
-      note: builtIn?.note || '自定义渠道',
+      badge: builtIn?.badge || (managed ? '企业' : 'API'),
+      note: builtIn?.note || (managed ? '企业统一托管渠道' : '自定义渠道'),
     };
   });
   const activeChannel =

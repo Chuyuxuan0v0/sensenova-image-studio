@@ -401,7 +401,7 @@ function CanvasInner() {
       </ReactFlow>
 
       {/* 画布控制簇 */}
-      <div className="pointer-events-auto absolute left-3 top-[72px] z-10 flex items-center gap-1 rounded-full border border-hairline bg-surface/80 p-1 backdrop-blur-xl lg:left-5 lg:top-auto lg:bottom-[284px]">
+      <div className="pointer-events-auto absolute left-3 top-[84px] z-20 flex items-center gap-1 rounded-full border border-hairline bg-surface/95 p-1 shadow-sm lg:left-5 lg:top-auto lg:bottom-[284px]">
         {controls.map(({ icon: Icon, label, action }) => (
           <button
             key={label}
@@ -409,9 +409,9 @@ function CanvasInner() {
             onClick={action}
             title={label}
             aria-label={label}
-            className="grid size-8 place-items-center rounded-full text-ink-2 transition-all duration-300 ease-[var(--ease-spring)] hover:bg-shell hover:text-ink active:scale-95"
+            className="grid size-8 shrink-0 place-items-center rounded-full text-ink-2 transition-colors duration-200 hover:bg-shell hover:text-ink active:scale-95"
           >
-            <Icon size={15} weight="light" />
+            <Icon size={15} weight="regular" className="shrink-0" />
           </button>
         ))}
       </div>
@@ -425,23 +425,27 @@ function CanvasInner() {
 
       {isEmpty && !treeError && (
         <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center px-6 pb-40">
-          <div className="animate-rise pointer-events-auto flex max-w-[380px] flex-col items-center gap-3 text-center">
+          <div className="animate-rise pointer-events-auto flex max-w-[460px] flex-col items-center gap-3 text-center">
             <span className="grid size-12 place-items-center rounded-full border border-hairline bg-surface/70 text-ink-3 backdrop-blur-xl">
               <Sparkle size={20} weight="light" />
             </span>
             <p className="text-[18px] font-medium tracking-tight text-ink">
               {project ? `「${project.name}」还是空的` : '还没有项目'}
             </p>
-            <p className="text-pretty text-[15px] leading-relaxed text-ink-3">
+            <p className="text-pretty max-w-[380px] text-[15px] leading-relaxed text-ink-3">
               在下方写下第一条 Prompt，生成结果会落到这里并自动归档。每个节点都能拖动，也能「基于此编辑」开出新分支。
             </p>
-            <div className="flex items-center gap-2 pt-1">
-              <button type="button" onClick={focusPrompt} className="pill px-4 py-2 text-[14.5px] font-medium">
-                <Sparkle size={13} weight="light" />
+            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2.5 pt-1">
+              <button
+                type="button"
+                onClick={focusPrompt}
+                className="pill shrink-0 whitespace-nowrap px-4 py-2 text-[14.5px] font-medium"
+              >
+                <Sparkle size={13} weight="light" className="shrink-0" />
                 写第一条 Prompt
               </button>
-              <span className="inline-flex items-center gap-1.5 text-[14px] text-ink-3">
-                <UploadSimple size={13} weight="light" />
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[14px] text-ink-3">
+                <UploadSimple size={13} weight="light" className="shrink-0" />
                 也可直接把图片拖进来当参考图
               </span>
             </div>

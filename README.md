@@ -26,7 +26,7 @@ npm start
 
 1. Open [Image Studio](http://127.0.0.1:9119/) and click the gear in the top right (**接入设置**). The interface is in Chinese.
 2. Select a channel, enter your API key and click **保存并使用** (Save and use). Fresh installs default to **SenseNova U1.6 Lite**.
-3. Type a prompt at the bottom and click **生成** (Generate) or press `Ctrl + Enter` (`⌘ + Enter` on macOS). Generation and editing consume provider quota.
+3. Type a prompt at the bottom and click **生成** (Generate) or press `Enter` (`Shift + Enter` for a new line). Generation and editing consume provider quota.
 
 ![Connection settings with a channel list, empty API key field and default model selector](docs/ui-settings.jpg)
 

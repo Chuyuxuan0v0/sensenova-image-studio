@@ -9,6 +9,7 @@ import {
   currentParams,
   resolveParams,
 } from './features/settings/slice.js';
+import { createPromptDraftIO, beginPromptSend, settlePromptFailure } from './features/prompt-draft.mjs';
 
 const read = (key, fallback) => {
   try {
@@ -25,6 +26,13 @@ const write = (key, value) => {
     /* 隐私模式下 localStorage 不可用，不致命 */
   }
 };
+
+const promptDraft = createPromptDraftIO({
+  read,
+  write,
+  getWindow: () => (typeof window !== 'undefined' ? window : null),
+  getDocument: () => (typeof document !== 'undefined' ? document : null),
+});
 
 const systemTheme = () =>
   typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
@@ -53,7 +61,9 @@ export const useStore = create((set, get) => ({
   treeError: null,
   selectedId: null,
   inspectorOpen: false,
-  prompt: '',
+  prompt: promptDraft.load(),
+  promptTouched: false,
+  promptRevision: 0,
   refs: [], // [{ id, kind: 'node'|'upload'|'url', nodeId?, dataUrl?, url?, thumb }]
   running: false,
   pending: [], // [{ id, parentId, startedAt, count, prompt }]
@@ -289,6 +299,8 @@ export const useStore = create((set, get) => ({
     const src = api.nodeImage(projectId, node.id);
     const patch = {
       prompt: node.prompt || '',
+      promptTouched: true,
+      promptRevision: get().promptRevision + 1,
       refs: [{ id: `ref-${Date.now()}`, kind: 'node', nodeId: node.id, thumb: src }],
       selectedId: node.id,
       inspectorOpen: true,
@@ -296,20 +308,33 @@ export const useStore = create((set, get) => ({
     };
     get().restoreNode(node, false);
     set(patch);
+    promptDraft.persist(patch.prompt, get().managed);
     get().setToast(`已基于节点 ${node.id} 开分支`);
     get().focusPrompt();
   },
 
   /** 复用节点的 prompt 与参数，做一次新的文生图 */
   reuse: (node) => {
-    const patch = { prompt: node.prompt || '', refs: [], error: null, selectedId: node.id, inspectorOpen: true };
+    const patch = {
+      prompt: node.prompt || '',
+      promptTouched: true,
+      promptRevision: get().promptRevision + 1,
+      refs: [],
+      error: null,
+      selectedId: node.id,
+      inspectorOpen: true,
+    };
     const restored = get().restoreNode(node, true);
     set(patch);
+    promptDraft.persist(patch.prompt, get().managed);
     get().setToast(restored ? '已复用提示词与参数' : '原渠道不可用，仅复用提示词');
     get().focusPrompt();
   },
 
-  setPrompt: (prompt) => set({ prompt }),
+  setPrompt: (prompt) => {
+    set((st) => ({ prompt, promptTouched: true, promptRevision: st.promptRevision + 1 }));
+    promptDraft.persist(prompt, get().managed);
+  },
 
   // ---- 生成 ----
   run: async () => {
@@ -324,23 +349,25 @@ export const useStore = create((set, get) => ({
     const baseUrl = (cfg.baseUrl || '').trim() || channel.baseUrl;
 
     if (!s.projectId) return set({ error: '请先在左上角选择或创建一个项目。' });
-    if (!cfg.apiKey?.trim()) {
-      set({
-        error: `还没有填写「${channel.name}」的 API Key。`,
-        settingsOpen: true,
-        settingsChannelId: channel.id,
-        paramsOpen: false,
-      });
-      return;
-    }
-    if (!baseUrl) {
-      set({
-        error: `「${channel.name}」需要先填写 Base URL。`,
-        settingsOpen: true,
-        settingsChannelId: channel.id,
-        paramsOpen: false,
-      });
-      return;
+    if (!s.managed) {
+      if (!cfg.apiKey?.trim()) {
+        set({
+          error: `还没有填写「${channel.name}」的 API Key。`,
+          settingsOpen: true,
+          settingsChannelId: channel.id,
+          paramsOpen: false,
+        });
+        return;
+      }
+      if (!baseUrl) {
+        set({
+          error: `「${channel.name}」需要先填写 Base URL。`,
+          settingsOpen: true,
+          settingsChannelId: channel.id,
+          paramsOpen: false,
+        });
+        return;
+      }
     }
     const prompt = s.prompt.trim();
     if (!prompt) return set({ error: 'Prompt 不能为空。' });
@@ -356,18 +383,22 @@ export const useStore = create((set, get) => ({
     const parentId = s.refs.find((r) => r.kind === 'node')?.nodeId || null;
     const tempId = `pending-${Date.now()}`;
     const projectName = s.projects.find((p) => p.id === s.projectId)?.name;
+    const rawPrompt = s.prompt;
+    const sendRevision = s.promptRevision + 1;
 
     set({
       running: true,
       error: null,
+      prompt: beginPromptSend(promptDraft, s.managed),
+      promptTouched: true,
+      promptRevision: sendRevision,
       pending: [...s.pending, { id: tempId, parentId, startedAt: Date.now(), count: params.n || 1, prompt }],
     });
 
     try {
       const res = await api.generate(s.projectId, {
         protocol,
-        baseUrl,
-        apiKey: cfg.apiKey.trim(),
+        ...(s.managed ? {} : { baseUrl, apiKey: cfg.apiKey.trim() }),
         model: modelId,
         provider: channel.id,
         prompt,
@@ -386,7 +417,22 @@ export const useStore = create((set, get) => ({
         get().setToast(`已归档到「${projectName || s.projectId}」`);
       }
     } catch (e) {
-      set((st) => ({ pending: st.pending.filter((p) => p.id !== tempId), error: formatError(e) }));
+      set((st) => {
+        const restored = settlePromptFailure(
+          promptDraft,
+          st.prompt,
+          rawPrompt,
+          st.managed,
+          st.promptRevision,
+          sendRevision,
+        );
+        return {
+          pending: st.pending.filter((p) => p.id !== tempId),
+          error: formatError(e),
+          prompt: restored,
+          ...(restored !== st.prompt ? { promptRevision: st.promptRevision + 1 } : {}),
+        };
+      });
     } finally {
       set({ running: false });
     }

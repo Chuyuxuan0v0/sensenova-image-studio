@@ -5,6 +5,7 @@
 
 const http = require('http');
 const https = require('https');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { exec } = require('child_process');
@@ -112,33 +113,70 @@ async function resolveRef(archive, pid, ref) {
   throw new Error('参考图缺少 nodeId / dataUrl / url');
 }
 
+function redactSecret(value, secret) {
+  if (typeof value !== 'string' || typeof secret !== 'string' || secret.length < 8) return value;
+  return value.split(secret).join('[redacted]');
+}
+
 // ---- 生成：服务端统一发请求 + 直接归档 ----
 // POST /api/projects/<pid>/generate
 // body: { protocol, baseUrl, apiKey, model, prompt, refs, params, parentId }
 // 返回: { nodes, text, revisedPrompt, usage, elapsedMs }
-async function handleGenerate(body, reply, pid, archive) {
+async function performGenerate(body, pid, archive, options = {}) {
   const refs = Array.isArray(body.refs) ? body.refs : [];
-  const limit = providers.maxRefImages(body.protocol, body.model);
-  if (refs.length > limit) {
-    return reply.code(400).send({ error: { message: `参考图最多 ${limit} 张，收到 ${refs.length} 张` } });
+  let protocol = body.protocol;
+  let baseUrl = body.baseUrl;
+  let apiKey = body.apiKey;
+  if (typeof options.resolveAuth === 'function') {
+    let resolved;
+    try {
+      resolved = await options.resolveAuth({
+        provider: body.provider || null,
+        protocol: body.protocol || null,
+        model: body.model || null,
+      });
+    } catch (e) {
+      const err = new Error(redactSecret(e?.message || '尚未登录或企业模型凭据不可用，请先登录后重试', apiKey));
+      err.status = e?.status && e.status >= 400 && e.status < 600 ? e.status : 401;
+      err.detail = redactSecret(e?.detail || '', apiKey);
+      throw err;
+    }
+    if (!resolved || !resolved.apiKey || !resolved.baseUrl) {
+      const err = new Error(redactSecret(resolved?.error || '尚未登录或企业模型凭据不可用，请先登录后重试', apiKey));
+      err.status = 401;
+      throw err;
+    }
+    apiKey = resolved.apiKey;
+    baseUrl = resolved.baseUrl;
+    if (resolved.protocol) protocol = resolved.protocol;
   }
 
-  const taskId = archive.startTask(pid, body);
+  const limit = providers.maxRefImages(protocol, body.model);
+  if (refs.length > limit) {
+    const err = new Error(`参考图最多 ${limit} 张，收到 ${refs.length} 张`);
+    err.status = 400;
+    throw err;
+  }
+
+  const normalizedBody = { ...body, protocol };
+  const taskId = archive.startTask(pid, normalizedBody);
   const images = [];
   try {
     for (const ref of refs) images.push(await resolveRef(archive, pid, ref));
   } catch (e) {
     archive.finishTask(taskId, 'failed', 400);
-    return reply.code(400).send({ error: { message: `参考图读取失败：${e.message}` } });
+    const err = new Error(`参考图读取失败：${redactSecret(e.message, apiKey)}`);
+    err.status = 400;
+    throw err;
   }
 
   const started = Date.now();
   let result;
   try {
     result = await providers.generate({
-      protocol: body.protocol,
-      baseUrl: body.baseUrl,
-      apiKey: body.apiKey,
+      protocol,
+      baseUrl,
+      apiKey,
       model: body.model,
       prompt: body.prompt,
       images,
@@ -148,12 +186,16 @@ async function handleGenerate(body, reply, pid, archive) {
   } catch (e) {
     const status = e.status && e.status >= 400 && e.status < 600 ? e.status : 502;
     archive.finishTask(taskId, 'failed', status);
-    return reply.code(status).send({
-      error: { message: e.message || '生成失败', detail: e.detail || '', upstream: e.upstream || null },
-    });
+    const err = new Error(redactSecret(e.message || '生成失败', apiKey));
+    err.status = status;
+    err.detail = redactSecret(e.detail || '', apiKey);
+    err.upstream = e.upstream || null;
+    throw err;
   }
 
   const elapsedMs = Date.now() - started;
+  const resultText = redactSecret(result.text || '', apiKey);
+  const resultRevisedPrompt = redactSecret(result.revisedPrompt || '', apiKey);
   let nodes;
   try {
     nodes = archive.append(
@@ -164,32 +206,45 @@ async function handleGenerate(body, reply, pid, archive) {
         size: img.size || result.size,
       })),
       {
-        ...nodeFields(body),
+        ...nodeFields(normalizedBody),
         parentId: body.parentId || images.find((i) => i.source?.nodeId)?.source.nodeId || null,
         mode: images.length ? 'edit' : 'generate',
         refs: images.map((i) => i.source),
-        text: result.text || '',
-        revisedPrompt: result.revisedPrompt || '',
+        text: resultText,
+        revisedPrompt: resultRevisedPrompt,
         usage: result.usage || null,
         elapsedMs,
       },
-      { taskId, apiKey: body.apiKey },
+      { taskId, apiKey },
     );
   } catch (error) {
     archive.finishTask(taskId, 'failed', error.statusCode || 500);
     throw error;
   }
 
-  return reply.code(200).send({
+  return {
     nodes,
     taskId,
     size: result.size || nodes[0]?.size || null,
-    text: result.text || '',
-    revisedPrompt: result.revisedPrompt || '',
+    text: resultText,
+    revisedPrompt: resultRevisedPrompt,
     usage: result.usage || null,
     elapsedMs,
     upstream: result.upstream || null,
-  });
+  };
+}
+
+async function handleGenerate(body, reply, pid, archive, options = {}) {
+  try {
+    const data = await performGenerate(body, pid, archive, options);
+    return reply.code(200).send(data);
+  } catch (e) {
+    const status = e.status || e.statusCode || 500;
+    if (status >= 500 && !e.status) throw e;
+    return reply.code(status).send({
+      error: { message: e.message || '生成失败', detail: e.detail || '', upstream: e.upstream || null },
+    });
+  }
 }
 
 function nodeFields(body) {
@@ -203,8 +258,10 @@ function nodeFields(body) {
   };
 }
 
-function registerApi(archive) {
-  const app = require('fastify')({ bodyLimit: MAX_BODY_BYTES, logger: false });
+function registerApi(archive, options = {}) {
+  const maxBodyBytes = options.maxBodyBytes || MAX_BODY_BYTES;
+  const host = options.host || HOST;
+  const app = require('fastify')({ bodyLimit: maxBodyBytes, logger: false });
   app.setErrorHandler((err, req, reply) => {
     const status = err.statusCode || 500;
     reply
@@ -218,8 +275,15 @@ function registerApi(archive) {
     )
       return reply.code(400).send({ error: 'invalid json body' });
   });
-  require('./lib/provider-settings').registerSettings(app, archive.db);
-  app.get('/api/health', async () => ({ ok: true, protocols: providers.PROTOCOLS, host: HOST }));
+  require('./lib/provider-settings').registerSettings(app, archive.db, {
+    managedProviders: options.managedProviders,
+  });
+  app.get('/api/health', async () => ({
+    ok: true,
+    protocols: providers.PROTOCOLS,
+    host,
+    managed: typeof options.managedProviders === 'function',
+  }));
   app.get('/api/projects', async () => ({ projects: archive.projects() }));
   const update = async (req, reply) => {
     const { body } = req;
@@ -249,7 +313,7 @@ function registerApi(archive) {
     return pid;
   };
   app.get(prefix + '/tasks', async (req) => ({ tasks: archive.tasks(project(req)) }));
-  app.post(prefix + '/generate', async (req, reply) => handleGenerate(req.body, reply, project(req), archive));
+  app.post(prefix + '/generate', async (req, reply) => handleGenerate(req.body, reply, project(req), archive, options));
   // 旧版端点始终使用首个项目。
   for (const base of [prefix, '/api']) {
     app.get(base + '/tree', async (req) => ({ tree: archive.tree(project(req)) }));
@@ -304,8 +368,8 @@ function registerApi(archive) {
 }
 
 // ---- 前端页面（构建产物 dist/）----
-function serveApp(res) {
-  if (!fs.existsSync(INDEX)) {
+function serveApp(res, indexPath = INDEX) {
+  if (!fs.existsSync(indexPath)) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     return res.end(
       '<!doctype html><meta charset="utf-8"><body style="background:#0b0b0e;color:#edeef2;font:14px/1.7 system-ui;padding:48px;max-width:640px;margin:auto">' +
@@ -315,17 +379,18 @@ function serveApp(res) {
         '<p style="color:#6d6e7e">当前地址 /api/tree 与 /v1/* 代理仍可正常使用。</p></body>',
     );
   }
-  return serveFile(INDEX, res);
+  return serveFile(indexPath, res);
 }
 
 // ---- output/ 目录浏览 ----
 const escHtml = (s) =>
   String(s).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]);
 
-function serveOutput(res, rawPath, archive) {
+function serveOutput(res, rawPath, archive, outDir = OUT_DIR, accessToken = '') {
+  const tokQuery = accessToken ? `?token=${encodeURIComponent(accessToken)}` : '';
   const rel = rawPath.replace(/^\/output\/?/, '');
   if (rel) {
-    const f = path.normalize(path.join(OUT_DIR, rel));
+    const f = path.normalize(path.join(outDir, rel));
     if (!f.startsWith(archive.projectsDir + path.sep) || !fs.existsSync(f)) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       return res.end('404 Not Found: ' + rawPath);
@@ -336,14 +401,14 @@ function serveOutput(res, rawPath, archive) {
     const links = entries
       .map(
         (name) =>
-          `<li><a href="/output/${escHtml(rel.replace(/\/$/, ''))}/${encodeURIComponent(name)}" style="color:#cfe0ff">${escHtml(name)}</a></li>`,
+          `<li><a href="/output/${escHtml(rel.replace(/\/$/, ''))}/${encodeURIComponent(name)}${tokQuery}" style="color:#cfe0ff">${escHtml(name)}</a></li>`,
       )
       .join('');
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     return res.end(
       '<!doctype html><meta charset="utf-8"><title>output/ · 本地归档</title>' +
         '<body style="background:#0b0b0e;color:#edeef2;font:13px/1.7 ui-monospace,monospace;padding:32px;margin:0">' +
-        `<p><a href="/output/" style="color:#a2a3b0">← 所有项目</a></p>` +
+        `<p><a href="/output/${tokQuery}" style="color:#a2a3b0">← 所有项目</a></p>` +
         `<h1 style="font-size:15px;font-weight:600">output/${escHtml(rel)}</h1>` +
         `<ul style="padding-left:18px">${links || '<li style="color:#6d6e7e">空目录</li>'}</ul></body>`,
     );
@@ -358,8 +423,8 @@ function serveOutput(res, rawPath, archive) {
       const cards = tree
         .map(
           (n) =>
-            `<figure style="margin:0"><a href="/output/projects/${escHtml(p.id)}/${encodeURIComponent(n.file)}" target="_blank">` +
-            `<img src="/api/projects/${escHtml(p.id)}/image/${escHtml(n.id)}" alt="${escHtml(n.id)}" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;border:1px solid #26262f;display:block"></a>` +
+            `<figure style="margin:0"><a href="/output/projects/${escHtml(p.id)}/${encodeURIComponent(n.file)}${tokQuery}" target="_blank">` +
+            `<img src="/api/projects/${escHtml(p.id)}/image/${escHtml(n.id)}${tokQuery}" alt="${escHtml(n.id)}" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;border:1px solid #26262f;display:block"></a>` +
             `<figcaption style="font:11px/1.5 ui-monospace,monospace;color:#a2a3b0;margin-top:6px">` +
             `<b style="color:#cfe0ff">${escHtml(n.id)}</b> · ${n.mode === 'edit' ? '编辑' : '生成'} · ${escHtml((n.params && n.params.size) || n.model || 'auto')}<br>` +
             `<span style="color:#6d6e7e">${escHtml((n.prompt || '').slice(0, 40))}</span></figcaption></figure>`,
@@ -369,7 +434,7 @@ function serveOutput(res, rawPath, archive) {
         `<section style="margin:0 0 28px">` +
         `<div style="display:flex;align-items:baseline;gap:8px;margin:0 0 10px">` +
         `<h2 style="font:600 13.5px/1.4 system-ui;margin:0">${escHtml(p.name)}</h2>` +
-        `<a href="/output/projects/${escHtml(p.id)}/" style="font:10.5px ui-monospace,monospace;color:#6d6e7e;text-decoration:none">${escHtml(p.id)} · ${tree.length} 节点 · 目录 →</a></div>` +
+        `<a href="/output/projects/${escHtml(p.id)}/${tokQuery}" style="font:10.5px ui-monospace,monospace;color:#6d6e7e;text-decoration:none">${escHtml(p.id)} · ${tree.length} 节点 · 目录 →</a></div>` +
         (tree.length
           ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:16px;max-width:1200px">${cards}</div>`
           : '<p style="color:#6d6e7e;font-size:12px;margin:0">这个项目还没有节点。</p>') +
@@ -438,32 +503,91 @@ function proxyToUpstream(req, res) {
   });
 }
 
+function tokenEquals(actual, expected) {
+  if (typeof actual !== 'string' || typeof expected !== 'string') return false;
+  const a = Buffer.from(actual, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function readCookie(req, name) {
+  const header = req.headers.cookie;
+  if (!header) return '';
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    if (part.slice(0, idx).trim() !== name) continue;
+    try {
+      return decodeURIComponent(part.slice(idx + 1).trim());
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
+function hasValidAccessToken(req, expected, parsedUrl) {
+  if (!expected) return true;
+  const headerToken = typeof req.headers['x-studio-token'] === 'string' ? req.headers['x-studio-token'].trim() : '';
+  if (tokenEquals(headerToken, expected)) return true;
+  if (tokenEquals(readCookie(req, 'studio_token'), expected)) return true;
+  if (req.method === 'GET') {
+    const queryToken = parsedUrl?.searchParams?.get('token');
+    if (tokenEquals(queryToken, expected)) return true;
+  }
+  return false;
+}
+
 // ---- 主服务 ----
-function createServer() {
-  providers.setSelfPort(PORT);
-  const archive = new Archive(OUT_DIR);
-  const app = registerApi(archive);
+function createServer(options = {}) {
+  const outDir = path.resolve(options.outDir || OUT_DIR);
+  const distDir = path.resolve(options.distDir || DIST_DIR);
+  const indexPath = path.join(distDir, 'index.html');
+  const accessToken =
+    typeof options.accessToken === 'string' && options.accessToken.trim() ? options.accessToken.trim() : '';
+  const managedProviders = typeof options.managedProviders === 'function';
+  if (options.port != null) providers.setSelfPort(options.port);
+  else providers.setSelfPort(PORT);
+  const archive = new Archive(outDir);
+  const app = registerApi(archive, options);
   const ready = app.ready();
+  const inFlightGenerates = new Set();
   const server = http.createServer((req, res) => {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,PATCH,OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization,Content-Type,Accept');
-    res.setHeader('Access-Control-Max-Age', '86400');
-    if (req.method === 'OPTIONS') {
-      res.writeHead(204);
-      return res.end();
+    if (!accessToken) {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,PATCH,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization,Content-Type,Accept');
+      res.setHeader('Access-Control-Max-Age', '86400');
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204);
+        return res.end();
+      }
     }
 
     let rawPath;
+    let parsedUrl;
     try {
-      rawPath = decodeURIComponent(req.url.split('?')[0]);
+      parsedUrl = new URL(req.url, 'http://127.0.0.1');
+      rawPath = decodeURIComponent(parsedUrl.pathname);
     } catch {
       return json(res, 400, { error: 'invalid path' });
     }
 
-    if (rawPath === '/' || rawPath === '/index.html') return serveApp(res);
-    if (rawPath.startsWith('/v1/')) return proxyToUpstream(req, res);
+    if (accessToken && (rawPath === '/' || rawPath === '/index.html')) {
+      const qToken = parsedUrl.searchParams.get('token');
+      if (qToken && tokenEquals(qToken, accessToken)) {
+        res.setHeader('Set-Cookie', `studio_token=${encodeURIComponent(accessToken)}; HttpOnly; SameSite=Lax; Path=/`);
+      }
+    }
+
+    if (rawPath === '/' || rawPath === '/index.html') return serveApp(res, indexPath);
+    if (rawPath.startsWith('/v1/')) {
+      if (accessToken || managedProviders) return json(res, 404, { error: 'not found' });
+      return proxyToUpstream(req, res);
+    }
     if (rawPath.startsWith('/api/')) {
+      if (accessToken && !hasValidAccessToken(req, accessToken, parsedUrl))
+        return json(res, 401, { error: 'unauthorized' });
       if (rawPath.startsWith('/api/providers')) {
         res.removeHeader('Access-Control-Allow-Origin');
         const origin = req.headers.origin;
@@ -476,21 +600,63 @@ function createServer() {
       }
       return ready.then(() => app.routing(req, res)).catch(() => json(res, 500, { error: '服务初始化失败' }));
     }
-    if (rawPath === '/output' || rawPath.startsWith('/output/')) return serveOutput(res, rawPath, archive);
+    if (rawPath === '/output' || rawPath.startsWith('/output/')) {
+      if (accessToken && !hasValidAccessToken(req, accessToken, parsedUrl))
+        return json(res, 401, { error: 'unauthorized' });
+      if (accessToken && parsedUrl.searchParams.get('token')) {
+        res.setHeader('Set-Cookie', `studio_token=${encodeURIComponent(accessToken)}; HttpOnly; SameSite=Lax; Path=/`);
+      }
+      return serveOutput(res, rawPath, archive, outDir, accessToken);
+    }
 
-    const f = path.resolve(DIST_DIR, '.' + rawPath);
-    if (f.startsWith(DIST_DIR + path.sep) && fs.existsSync(f) && fs.statSync(f).isFile()) return serveFile(f, res);
+    const f = path.resolve(distDir, '.' + rawPath);
+    if (f.startsWith(distDir + path.sep) && fs.existsSync(f) && fs.statSync(f).isFile()) return serveFile(f, res);
 
     // SPA 回退
-    if (fs.existsSync(INDEX)) return serveFile(INDEX, res);
+    if (fs.existsSync(indexPath)) return serveFile(indexPath, res);
 
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('404 Not Found: ' + rawPath);
   });
   server.archive = archive;
+  server.generate = (pid, payload) => {
+    const targetPid = pid || archive.projects()[0]?.id;
+    archive.requireProject(targetPid);
+    const task = performGenerate(payload, targetPid, archive, options);
+    inFlightGenerates.add(task);
+    task.finally(() => inFlightGenerates.delete(task)).catch(() => {});
+    return task;
+  };
+  server.once('listening', () => {
+    const addr = server.address();
+    if (addr && typeof addr === 'object' && addr.port) providers.setSelfPort(addr.port);
+  });
+  let closing = null;
+  const closeResources = () => {
+    closing ??= Promise.allSettled([...inFlightGenerates]).then(async () => {
+      try {
+        archive.close();
+      } catch {
+        /* 已关闭 */
+      }
+      try {
+        await app.close();
+      } catch {
+        /* 已关闭 */
+      }
+    });
+    return closing;
+  };
+  const nativeClose = server.close.bind(server);
+  server.close = (callback) => {
+    return nativeClose((err) => {
+      void closeResources().then(() => {
+        if (typeof callback === 'function') callback(err);
+      });
+    });
+  };
   server.once('close', () => {
-    archive.close();
-    void app.close();
+    void closeResources();
   });
   return server;
 }

@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - API 使用 Fastify，供应商配置由 Zod 校验。旧 JSON 仅用于首次迁移，日常备份请停服复制整个 output 目录。
 - 接入设置会自动定位当前渠道，并在中转渠道缺少 Base URL 时明确提示。
+- 参数抽屉的下拉框改为自定义圆角下拉框；SenseNova 官方水印默认关闭且仍可手动开启；托管模式或 URL 带 `?brand=ftk` 时启用 Fanttik Desktop 品牌配色。
 
 ### Fixed
 

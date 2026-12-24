@@ -26,7 +26,9 @@ export const endpoint = z
     }
   }, '请填写不含认证信息、查询参数或片段的 HTTP(S) 地址');
 export const profile = z.strictObject({
-  id: z.string().regex(/^(sensenova|google|openai|relay-(openai|gemini|chat)|custom-[a-f0-9-]{36})$/),
+  id: z
+    .string()
+    .regex(/^(sensenova|google|openai|relay-(openai|gemini|chat)|custom-[a-f0-9-]{36}|managed-[a-z0-9-]+)$/),
   name: z.string().trim().min(1).max(80),
   protocol: protocols,
   baseUrl: z.union([z.literal(''), endpoint]),
@@ -47,14 +49,23 @@ export const profiles = z
   .max(100)
   .refine((rows) => new Set(rows.map((row) => row.id)).size === rows.length, '渠道 ID 重复');
 export const backup = z.strictObject({ version: z.literal(1), providers: profiles });
-export const configSnapshot = z.strictObject({ revision: z.number().int().nonnegative(), providers: profiles });
-export const savedSnapshot = configSnapshot.refine(
-  ({ providers }) =>
-    providers.some((p) => !p.disabled) &&
-    Object.entries(builtInProtocols).every(([id, protocol]) =>
-      providers.some((p) => p.id === id && p.protocol === protocol),
-    ),
-);
+const snapshotFields = {
+  revision: z.number().int().nonnegative(),
+  providers: profiles,
+};
+export const configSnapshot = z.strictObject({ ...snapshotFields, managed: z.boolean().optional() });
+export const savedSnapshot = z
+  .strictObject({ ...snapshotFields, managed: z.boolean().optional() })
+  .refine(
+    ({ providers, managed }) =>
+      managed !== true &&
+      !providers.some((p) => p.id.startsWith('managed-')) &&
+      providers.some((p) => !p.disabled) &&
+      Object.entries(builtInProtocols).every(([id, protocol]) =>
+        providers.some((p) => p.id === id && p.protocol === protocol),
+      ),
+    '不能保存托管渠道配置',
+  );
 export const discovery = z.strictObject({
   protocol: protocols.exclude(['sensenova']),
   baseUrl: endpoint,

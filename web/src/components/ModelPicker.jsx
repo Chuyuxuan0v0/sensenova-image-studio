@@ -15,6 +15,7 @@ export default function ModelPicker({ onClose }) {
   const modelByChannel = useStore((s) => s.modelByChannel);
 
   const channelConfigs = useStore((s) => s.channelConfigs);
+  const managed = useStore((s) => s.managed);
 
   const setSettingsOpen = useStore((s) => s.setSettingsOpen);
 
@@ -24,13 +25,16 @@ export default function ModelPicker({ onClose }) {
   const [error, setError] = useState('');
   const channel = channels.find((c) => c.id === tab) || channels[0];
 
-  const currentModel = modelByChannel[channel.id] || channel.models[0]?.id;
+  const currentModel = channel ? modelByChannel[channel.id] || channel.models[0]?.id : '';
   const query = search.trim().toLowerCase();
-  const matches = channel.models.filter((m) => [m.id, m.name].some((text) => text.toLowerCase().includes(query)));
-  const canAdd = search.trim() && !channel.models.some((m) => m.id === search.trim());
+  const matches = channel
+    ? channel.models.filter((m) => [m.id, m.name].some((text) => text.toLowerCase().includes(query)))
+    : [];
+  const canAdd =
+    !managed && Boolean(channel) && Boolean(search.trim()) && !channel.models.some((m) => m.id === search.trim());
   async function addModel() {
     const model = search.trim();
-    if (!canAdd || saving) return;
+    if (!channel || !canAdd || saving) return;
     setSaving(true);
     try {
       const cfg = channelConfigs[channel.id];
@@ -61,7 +65,9 @@ export default function ModelPicker({ onClose }) {
     };
   }, [onClose]);
 
-  const ready = (c) => !readiness(c, channelConfigs[c.id]);
+  if (!channel) return null;
+
+  const ready = (c) => !readiness(c, channelConfigs[c.id], managed);
 
   return (
     <div
@@ -109,7 +115,7 @@ export default function ModelPicker({ onClose }) {
                   <span className="truncate font-medium">{c.name}</span>
                   <span
                     className={`size-1.5 rounded-full ${ready(c) ? 'bg-ok' : 'bg-warn'}`}
-                    title={ready(c) ? '已配置' : '缺少 ' + readiness(c, channelConfigs[c.id])}
+                    title={ready(c) ? '已配置' : '缺少 ' + readiness(c, channelConfigs[c.id], managed)}
                   />
                 </button>
               );
@@ -129,7 +135,7 @@ export default function ModelPicker({ onClose }) {
                 setError('');
               }}
               aria-label="搜索或添加模型"
-              placeholder="搜索模型或输入自定义模型 ID"
+              placeholder={managed ? '搜索模型' : '搜索模型或输入自定义模型 ID'}
               className="min-w-0 flex-1 bg-transparent outline-none"
             />
             {canAdd && (
@@ -195,7 +201,7 @@ export default function ModelPicker({ onClose }) {
                 className="pill shrink-0 px-3 py-1.5 text-[14px] font-medium"
               >
                 <Key size={12} weight="light" />
-                {ready(channel) ? '管理渠道与模型' : '配置 ' + readiness(channel, channelConfigs[channel.id])}
+                {ready(channel) ? '管理渠道与模型' : '配置 ' + readiness(channel, channelConfigs[channel.id], managed)}
               </button>
             </div>
           </div>
@@ -210,20 +216,22 @@ export function ModelButton({ onOpen, open }) {
   const activeChannel = useStore((s) => s.activeChannel);
   const modelByChannel = useStore((s) => s.modelByChannel);
   const channelConfigs = useStore((s) => s.channelConfigs);
+  const managed = useStore((s) => s.managed);
   const channel = useStore(channelOf);
+  if (!channel) return null;
   const cfg = channelConfigs[channel.id] || {};
   const modelId = modelByChannel[activeChannel];
-  const missing = readiness(channel, cfg);
+  const missing = readiness(channel, cfg, managed);
 
   return (
     <button
       type="button"
       onClick={onOpen}
       aria-expanded={open}
-      className="pill max-w-[230px] px-3 py-2 text-[14.5px] font-medium"
+      className="pill max-w-[230px] min-w-0 shrink-0 whitespace-nowrap px-3 py-2 text-[14.5px] font-medium"
       title={`${channel.name} · ${modelId}`}
     >
-      <span className="grid size-5 shrink-0 place-items-center rounded-full bg-accent-soft font-mono text-[11.5px] font-semibold tracking-wider text-accent">
+      <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center whitespace-nowrap rounded-full bg-accent-soft px-1.5 font-mono text-[11.5px] font-semibold tracking-wider text-accent">
         {channel.badge}
       </span>
       <span className="truncate text-ink">{modelLabel(modelId) || modelId}</span>

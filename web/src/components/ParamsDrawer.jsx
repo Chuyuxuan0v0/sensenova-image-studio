@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import { ArrowCounterClockwise, Key, Minus, Plus, X } from '@phosphor-icons/react';
+import { ArrowCounterClockwise, CaretDown, Check, Key, Minus, Plus, X } from '@phosphor-icons/react';
+import { Select } from 'radix-ui';
 import { useStore } from '../store.js';
 import { fieldsFor, PROTOCOL_INFO, RATIOS, modelById, validSize, U16 } from '../catalog.js';
 import { channelOf, currentParams, selectedModel, resolveParams } from '../features/settings/slice.js';
@@ -17,7 +18,7 @@ function Segmented({ options, value, onChange }) {
             aria-pressed={active}
             className={[
               'flex-1 whitespace-nowrap rounded-[10px] px-2.5 py-1.5 text-[14.5px] font-medium transition-all duration-300 ease-[var(--ease-spring)]',
-              active ? 'bg-accent text-white' : 'text-ink-2 hover:text-ink',
+              active ? 'brand-seg-active bg-accent text-white' : 'text-ink-2 hover:text-ink',
             ].join(' ')}
           >
             {label}
@@ -42,12 +43,14 @@ function Toggle({ label, desc, checked, onChange }) {
         {desc && <span className="block text-[13.5px] text-ink-3">{desc}</span>}
       </span>
       <span
-        className={`relative h-[20px] w-[34px] shrink-0 rounded-full transition-colors duration-300 ${
+        data-checked={checked}
+        className={`brand-toggle-track relative h-[20px] w-[34px] shrink-0 rounded-full transition-colors duration-300 ${
           checked ? 'bg-accent' : 'bg-hairline-2'
         }`}
       >
         <span
-          className={`absolute top-[3px] size-3.5 rounded-full bg-white transition-transform duration-500 ease-[var(--ease-spring)] ${
+          data-checked={checked}
+          className={`brand-toggle-knob absolute top-[3px] size-3.5 rounded-full bg-white transition-transform duration-500 ease-[var(--ease-spring)] ${
             checked ? 'translate-x-[17px]' : 'translate-x-[3px]'
           }`}
         />
@@ -125,27 +128,60 @@ function Field({ field, value, onChange, extra, modelId, protocol }) {
     return <Toggle label={field.label} desc={field.desc} checked={Boolean(value)} onChange={onChange} />;
   return (
     <div className="space-y-2">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="text-[14.5px] font-medium text-ink-2">{field.label}</span>
-        {field.hint && <span className="text-right text-[13px] text-ink-3">{field.hint}</span>}
+      <div className={field.hint ? 'flex flex-col gap-0.5' : 'flex items-center gap-2'}>
+        <span className="shrink-0 whitespace-nowrap text-[14.5px] font-medium text-ink-2">{field.label}</span>
+        {field.hint && <span className="break-words text-left text-[13px] leading-snug text-ink-3">{field.hint}</span>}
       </div>
       {field.type === 'segment' && <Segmented options={field.options} value={value} onChange={onChange} />}
       {field.type === 'ratio' && <RatioGrid value={value} options={extra} onChange={onChange} />}
       {field.type === 'select' && (
         <div className="space-y-1.5">
-          <select
-            aria-label={field.label}
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            className="field px-3 py-2 font-mono text-[14.5px]"
-          >
-            {field.options.map(([v, label]) => (
-              <option key={v} value={v}>
-                {label}
-              </option>
-            ))}
-            {!field.options.some(([v]) => v === value) && value && <option value={value}>{value}（自定义）</option>}
-          </select>
+          <Select.Root value={value || undefined} onValueChange={onChange}>
+            <Select.Trigger
+              aria-label={field.label}
+              className="field flex cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left font-mono text-[14.5px]"
+            >
+              <span className="min-w-0 truncate">
+                <Select.Value />
+              </span>
+              <CaretDown size={12} weight="light" className="shrink-0 text-ink-3" />
+            </Select.Trigger>
+            <Select.Portal>
+              <Select.Content
+                position="popper"
+                sideOffset={6}
+                collisionPadding={12}
+                className="z-50 max-h-[min(16rem,var(--radix-select-content-available-height))] w-[var(--radix-select-trigger-width)] overflow-y-auto rounded-2xl border border-hairline bg-surface p-1 shadow-lg"
+              >
+                <Select.Viewport>
+                  {field.options.map(([v, label]) => (
+                    <Select.Item
+                      key={v}
+                      value={v}
+                      className="relative flex cursor-pointer select-none items-center gap-2 rounded-xl px-2.5 py-2 pr-8 font-mono text-[14px] text-ink-2 outline-none transition-colors data-[highlighted]:bg-shell data-[highlighted]:text-ink data-[state=checked]:font-medium data-[state=checked]:text-ink"
+                    >
+                      <Select.ItemText>{label}</Select.ItemText>
+                      <Select.ItemIndicator className="absolute right-2 inline-flex items-center text-accent">
+                        <Check size={13} weight="bold" />
+                      </Select.ItemIndicator>
+                    </Select.Item>
+                  ))}
+                  {!field.options.some(([v]) => v === value) && value && (
+                    <Select.Item
+                      key={value}
+                      value={value}
+                      className="relative flex cursor-pointer select-none items-center gap-2 rounded-xl px-2.5 py-2 pr-8 font-mono text-[14px] text-ink-2 outline-none transition-colors data-[highlighted]:bg-shell data-[highlighted]:text-ink data-[state=checked]:font-medium data-[state=checked]:text-ink"
+                    >
+                      <Select.ItemText>{value}（自定义）</Select.ItemText>
+                      <Select.ItemIndicator className="absolute right-2 inline-flex items-center text-accent">
+                        <Check size={13} weight="bold" />
+                      </Select.ItemIndicator>
+                    </Select.Item>
+                  )}
+                </Select.Viewport>
+              </Select.Content>
+            </Select.Portal>
+          </Select.Root>
           {field.custom && (
             <input
               type="text"
@@ -175,13 +211,14 @@ export default function ParamsDrawer() {
   const open = useStore((s) => s.paramsOpen);
   const setParamsOpen = useStore((s) => s.setParamsOpen);
   const setSettingsOpen = useStore((s) => s.setSettingsOpen);
+  const managed = useStore((s) => s.managed);
   const modelId = useStore(selectedModel);
   const params = useStore(currentParams);
   const setParam = useStore((s) => s.setParam);
   const resetParams = useStore((s) => s.resetParams);
 
   const channel = useStore(channelOf);
-  const protocol = channel.protocol;
+  const protocol = channel?.protocol || 'openai-images';
   const schema = fieldsFor(protocol, modelId);
   const current = resolveParams(protocol, modelId, params);
   const model = modelById(channel, modelId);
@@ -192,7 +229,7 @@ export default function ParamsDrawer() {
     <aside
       aria-label="生成参数"
       aria-hidden={!open}
-      className={`sheet fixed bottom-3 right-3 top-3 z-40 w-[min(94vw,360px)] sm:bottom-4 sm:right-4 sm:top-4 ${
+      className={`sheet fixed bottom-[164px] right-3 top-[84px] z-40 w-[min(360px,calc(100vw-24px))] sm:right-4 ${
         open ? 'sheet-in' : 'sheet-out'
       }`}
     >
@@ -247,16 +284,18 @@ export default function ParamsDrawer() {
             )}
           </div>
 
-          <footer className="border-t border-hairline px-4 py-3">
-            <button
-              type="button"
-              onClick={() => setSettingsOpen(true)}
-              className="pill w-full justify-center px-3 py-2 text-[14.5px] font-medium"
-            >
-              <Key size={13} weight="light" />
-              接入设置（API Key / Base URL）
-            </button>
-          </footer>
+          {!managed && (
+            <footer className="border-t border-hairline px-4 py-3">
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(true)}
+                className="pill w-full justify-center px-3 py-2 text-[14.5px] font-medium"
+              >
+                <Key size={13} weight="light" />
+                接入设置（API Key / Base URL）
+              </button>
+            </footer>
+          )}
         </div>
       </div>
     </aside>

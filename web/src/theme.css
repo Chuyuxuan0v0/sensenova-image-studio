@@ -109,6 +109,45 @@
   --scrim: rgba(245, 243, 239, 0.78);
 }
 
+/* ---- Fanttik Desktop 品牌 Token（[data-brand='ftk']） ---- */
+:root[data-brand='ftk'] {
+  color-scheme: dark;
+  /* 深色画布比左侧栏 #15171C 略深半阶，强化画布沉浸感 */
+  --c-canvas: #111318;
+  --c-surface: #171a1f;
+  --c-surface-2: #1e222a;
+  --c-shell: #262b35;
+  --c-hairline: #2a2f39;
+  --c-hairline-2: #363c48;
+  --c-ink: #f5f7fa;
+  --c-ink-2: #a0a8b4;
+  --c-ink-3: #6f7785;
+  --c-accent: #e2b84a;
+  --c-accent-soft: #3a2f17;
+  --c-err: #f97066;
+  --glass: rgba(23, 26, 31, 0.88);
+  --grid-dot: rgba(245, 247, 250, 0.08);
+}
+
+:root[data-brand='ftk'][data-theme='light'] {
+  color-scheme: light;
+  /* 浅色画布比左侧栏 #F7F7F5 略亮半阶，形成纸面与侧栏的自然层次 */
+  --c-canvas: #fbfbf9;
+  --c-surface: #ffffff;
+  --c-surface-2: #f7f7f5;
+  --c-shell: #f1efe9;
+  --c-hairline: #eae8e1;
+  --c-hairline-2: #dfddd5;
+  --c-ink: #171a1f;
+  --c-ink-2: #5b6470;
+  --c-ink-3: #8c939e;
+  --c-accent: #c99316;
+  --c-accent-soft: #fbf2d9;
+  --c-err: #b42332;
+  --glass: rgba(255, 255, 255, 0.88);
+  --grid-dot: rgba(23, 26, 31, 0.08);
+}
+
 html,
 body,
 #root {
@@ -417,6 +456,62 @@ body::after {
   fill: var(--scrim);
   stroke: var(--c-hairline);
   stroke-width: 1;
+}
+
+/* ---------------- Fanttik Desktop 品牌组件覆盖 ---------------- */
+/* 金色主按钮：深色文字 + 深色图标底，保证高对比 */
+:root[data-brand='ftk'] .btn-primary {
+  background-color: #e2b84a;
+  color: #171a1f;
+}
+:root[data-brand='ftk'] .btn-primary:hover {
+  background-color: #f0cb6a;
+  filter: none;
+}
+:root[data-brand='ftk'][data-theme='light'] .btn-primary {
+  background-color: #ffdf88;
+  color: #171a1f;
+}
+:root[data-brand='ftk'][data-theme='light'] .btn-primary:hover {
+  background-color: #f0cb6a;
+  filter: none;
+}
+:root[data-brand='ftk'] .btn-primary .btn-icon {
+  background-color: rgba(23, 26, 31, 0.1);
+}
+:root[data-brand='ftk'] .btn-primary:hover .btn-icon {
+  background-color: rgba(23, 26, 31, 0.16);
+}
+
+/* 参数抽屉：选中态分段按钮与开关避开金色底白字低对比 */
+:root[data-brand='ftk'] .brand-seg-active {
+  background-color: var(--c-accent-soft);
+  color: var(--c-ink);
+  box-shadow: inset 0 0 0 1px var(--c-accent);
+}
+/* 参数抽屉开关：恢复克制的黑灰高对比风格（与 Desktop 原生 Switch 协调） */
+:root[data-brand='ftk'][data-theme='light'] .brand-toggle-track[data-checked='true'] {
+  background-color: #171a1f;
+  box-shadow: none;
+}
+:root[data-brand='ftk'][data-theme='light'] .brand-toggle-knob[data-checked='true'] {
+  background-color: #ffffff;
+}
+:root[data-brand='ftk'] .brand-toggle-track[data-checked='true'] {
+  background-color: #e5e7eb;
+  box-shadow: none;
+}
+:root[data-brand='ftk'] .brand-toggle-knob[data-checked='true'] {
+  background-color: #171a1f;
+}
+/* 统一兜底全站金色强调按钮（如节点检查器「基于此编辑」）的高对比文字 */
+:root[data-brand='ftk'] .bg-accent.text-white {
+  background-color: #e2b84a;
+  color: #171a1f;
+}
+:root[data-brand='ftk'][data-theme='light'] .bg-accent.text-white {
+  background-color: #ffdf88;
+  color: #171a1f;
 }
 
 @media (prefers-reduced-motion: reduce) {

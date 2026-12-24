@@ -1,5 +1,6 @@
 import { FolderOpen, GearSix, Moon, Sun, TreeStructure } from '@phosphor-icons/react';
 import { useStore } from '../store.js';
+import { withStudioToken } from '../api.js';
 import ProjectSwitcher from './ProjectSwitcher.jsx';
 import TaskHistory from '../features/tasks/TaskHistory.jsx';
 import { channelOf, readiness } from '../features/settings/slice.js';
@@ -13,8 +14,9 @@ export default function TopBar() {
   const setSettingsOpen = useStore((s) => s.setSettingsOpen);
   const channelConfigs = useStore((s) => s.channelConfigs);
   const activeChannel = useStore((s) => s.activeChannel);
+  const managed = useStore((s) => s.managed);
 
-  const missing = readiness(useStore(channelOf), channelConfigs[activeChannel]);
+  const missing = readiness(useStore(channelOf), channelConfigs[activeChannel], managed);
 
   const iconBtn =
     'grid size-8 place-items-center rounded-full text-ink-2 transition-all duration-300 ease-[var(--ease-spring)] hover:bg-shell hover:text-ink active:scale-95';
@@ -57,24 +59,26 @@ export default function TopBar() {
               {theme === 'dark' ? <Sun size={15} weight="light" /> : <Moon size={15} weight="light" />}
             </button>
 
-            <button
-              type="button"
-              onClick={() => setSettingsOpen(!settingsOpen)}
-              className={`${iconBtn} relative`}
-              aria-label="接入设置"
-              title="接入设置（API Key / Base URL）"
-            >
-              <GearSix size={15} weight="light" />
-              {missing && (
-                <span
-                  className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-warn"
-                  title={'当前渠道缺少 ' + missing}
-                />
-              )}
-            </button>
+            {!managed && (
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(!settingsOpen)}
+                className={`${iconBtn} relative`}
+                aria-label="接入设置"
+                title="接入设置（API Key / Base URL）"
+              >
+                <GearSix size={15} weight="light" />
+                {missing && (
+                  <span
+                    className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-warn"
+                    title={'当前渠道缺少 ' + missing}
+                  />
+                )}
+              </button>
+            )}
 
             <a
-              href="/output/"
+              href={withStudioToken('/output/')}
               target="_blank"
               rel="noreferrer"
               className={iconBtn}
