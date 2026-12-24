@@ -112,6 +112,9 @@
 /* ---- Fanttik Desktop 品牌 Token（[data-brand='ftk']） ---- */
 :root[data-brand='ftk'] {
   color-scheme: dark;
+  /* 复用 Fanttik Work Desktop 字体栈，保持与主界面一致 */
+  --font-sans: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Mono', 'SFMono-Regular', Menlo, Consolas, 'Microsoft YaHei', monospace;
   /* 深色画布比左侧栏 #15171C 略深半阶，强化画布沉浸感 */
   --c-canvas: #111318;
   --c-surface: #171a1f;
